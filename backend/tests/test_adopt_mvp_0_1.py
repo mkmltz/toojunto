@@ -8,7 +8,7 @@ from app import adopt_mvp_0_1
 def test_revision_graph_requires_single_head_descending_from_fixed_baseline():
     scripts = adopt_mvp_0_1._load_revision_graph()
 
-    assert scripts.get_heads() == ["a8c3e1f5b7d9"]
+    assert scripts.get_heads() == ["b9d4f2a6c8e1"]
     revisions = scripts.iterate_revisions("a8c3e1f5b7d9", "base")
     assert adopt_mvp_0_1.BASELINE_REVISION in {
         revision.revision for revision in revisions

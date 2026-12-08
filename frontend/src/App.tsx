@@ -6,7 +6,7 @@ import { CreateGroupPage } from "./pages/CreateGroupPage";
 import { EditGroupPage } from "./pages/EditGroupPage";
 import { GroupCreatedPage } from "./pages/GroupCreatedPage";
 import { GroupDetailsPage } from "./pages/GroupDetailsPage";
-import { HomePage } from "./pages/HomePage";
+import { HomePage, type FiltroGrupos } from "./pages/HomePage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { InvitePage } from "./pages/InvitePage";
 import { LoginPage } from "./pages/LoginPage";
@@ -14,7 +14,7 @@ import { NotificationsPage } from "./pages/NotificationsPage";
 import { PixPage } from "./pages/PixPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { ApiError, atualizarChavePix, buscarChavePix, buscarUsuarioAtual, cadastrarUsuario, fazerLogin } from "./services/auth";
-import { atualizarGrupo, buscarGrupo, cancelarGrupo, criarGrupo, gerarOuObterConvite, listarGrupos, prepararSorteio, realizarSorteio, type CategoriaGrupo } from "./services/groups";
+import { atualizarGrupo, buscarGrupo, cancelarGrupo, criarGrupo, gerarOuObterConvite, listarGrupos, prepararSorteio, realizarSorteio, simularCompensacaoGrupo, type CategoriaGrupo } from "./services/groups";
 import { aceitarConvite, consultarConvite, recusarConvite } from "./services/invites";
 import { contarNotificacoesNaoLidas, listarNotificacoes, marcarNotificacaoComoLida } from "./services/notifications";
 import type { Usuario } from "./types/auth";
@@ -66,6 +66,7 @@ export default function App() {
   const [tela, setTela] = useState<Tela>(() => conviteToken ? "convite" : "login");
   const [usuario, setUsuario] = useState<Usuario | null>(null);
   const [grupos, setGrupos] = useState<GrupoLista[]>([]);
+  const [filtroGrupos, setFiltroGrupos] = useState<FiltroGrupos>("todos");
   const [grupoSelecionado, setGrupoSelecionado] = useState<GrupoDetalhe | null>(null);
   const [grupoCriado, setGrupoCriado] = useState<Grupo | null>(null);
   const [origemDetalhes, setOrigemDetalhes] = useState<OrigemDetalhes>("home");
@@ -97,6 +98,7 @@ export default function App() {
   function limparDadosSessao() {
     setUsuario(null);
     setGrupos([]);
+    setFiltroGrupos("todos");
     setGrupoSelecionado(null);
     setGrupoCriado(null);
     setAvisoGrupo("");
@@ -373,6 +375,22 @@ export default function App() {
       if (error instanceof ApiError && error.status === 401) { encerrarSessao("Sua sessão terminou. Entre novamente para continuar."); return; }
       throw new Error(mensagemDeErroGrupo(error));
     } finally { setEnviando(false); }
+  }
+
+  async function simularCompensacaoParaGrupo(dados: Pick<GrupoCriacaoDados, "valor_cota" | "quantidade_participantes">) {
+    const token = localStorage.getItem(CHAVE_TOKEN);
+    if (!token) {
+      encerrarSessao("Entre novamente para simular a compensação.");
+      throw new Error("Sessão encerrada.");
+    }
+    try {
+      return await simularCompensacaoGrupo(dados, token);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        encerrarSessao("Sua sessão terminou. Entre novamente para continuar.");
+      }
+      throw error;
+    }
   }
 
   async function abrirGrupo(grupoId: number) {
@@ -669,11 +687,11 @@ export default function App() {
   if (tela === "convite" && conviteToken) return <InvitePage convite={convitePublico} aceite={aceiteConvite} recusa={recusaConvite} carregando={carregandoConvite} processando={aceitandoConvite} erro={erroConvite} autenticado={Boolean(usuario)} indisponivel={conviteIndisponivel} onEntrar={entrarNoGrupoPeloConvite} onRecusar={recusarParticipacaoPeloConvite} onAgoraNao={abandonarConvite} onTentarNovamente={() => setTentativaConvite((tentativa) => tentativa + 1)} onVerGrupo={verGrupoAceito} />;
   if (usuario && tela === "notificacoes") return areaAutenticada(<NotificationsPage nomeUsuario={usuario.nome} notificacoes={notificacoes} carregando={carregandoNotificacoes} lendoId={lendoNotificacaoId} erro={erroNotificacoes} onVoltar={voltarParaHome} onTentarNovamente={carregarNotificacoes} onSelecionar={selecionarNotificacao} />);
   if (usuario && tela === "pix") return areaAutenticada(<PixPage nomeUsuario={usuario.nome} chavePix={chavePix} carregando={carregandoPix} salvando={salvandoPix} erro={erroPix} sucesso={sucessoPix} onVoltar={voltarParaHome} onTentarNovamente={carregarChavePix} onSalvar={salvarChavePix} />);
-  if (usuario && tela === "criar-grupo") return areaAutenticada(<CreateGroupPage nomeUsuario={usuario.nome} carregando={enviando} onVoltar={voltarParaHome} onCriar={cadastrarGrupo} />);
+  if (usuario && tela === "criar-grupo") return areaAutenticada(<CreateGroupPage nomeUsuario={usuario.nome} carregando={enviando} onVoltar={voltarParaHome} onCriar={cadastrarGrupo} onSimularCompensacao={simularCompensacaoParaGrupo} />);
   if (usuario && tela === "grupo-criado" && grupoCriado) return areaAutenticada(<GroupCreatedPage nomeUsuario={usuario.nome} grupo={grupoCriado} onVoltar={voltarParaHome} onVerGrupo={() => abrirGrupo(grupoCriado.id)} />);
   if (usuario && tela === "editar-grupo" && grupoSelecionado) return areaAutenticada(<EditGroupPage nomeUsuario={usuario.nome} grupo={grupoSelecionado} carregando={enviando} onVoltar={() => setTela("detalhes")} onSalvar={atualizarGrupoSelecionado} />);
   if (usuario && tela === "detalhes" && grupoSelecionado) return areaAutenticada(<GroupDetailsPage nomeUsuario={usuario.nome} usuarioId={usuario.id} grupo={grupoSelecionado} aviso={avisoGrupo} carregando={enviando} onVoltar={voltarDosDetalhes} rotuloVoltar={origemDetalhes === "historico" ? "o Histórico" : "Meus Grupos"} onEditar={() => { setAvisoGrupo(""); setTela("editar-grupo"); }} onCancelar={cancelarGrupoSelecionado} onObterConvite={obterConviteSelecionado} onPrepararSorteio={prepararSorteioSelecionado} onRealizarSorteio={realizarSorteioSelecionado} onSessaoExpirada={() => encerrarSessao("Sua sessão terminou. Entre novamente para continuar.")} />);
   if (usuario && tela === "historico") return areaAutenticada(<HistoryPage nomeUsuario={usuario.nome} grupos={grupos} carregando={carregandoLista} erro={erroLista} onAbrirGrupo={abrirGrupo} onRecarregar={() => carregarGrupos("historico")} onVoltar={voltarParaHome} />);
-  if (usuario) return areaAutenticada(<HomePage usuario={usuario} grupos={grupos} carregando={carregandoLista} erro={erroLista || avisoGrupo} onAbrirGrupo={abrirGrupo} onRecarregar={() => carregarGrupos("acompanhamento")} />);
+  if (usuario) return areaAutenticada(<HomePage usuario={usuario} grupos={grupos} carregando={carregandoLista} erro={erroLista || avisoGrupo} filtro={filtroGrupos} onAlterarFiltro={setFiltroGrupos} onAbrirGrupo={abrirGrupo} onRecarregar={() => carregarGrupos("acompanhamento")} />);
   return <AuthLayout>{tela === "login" ? <LoginPage aviso={aviso} carregando={enviando} onEntrar={entrar} onCadastrar={() => { setAviso(""); setTela("cadastro"); }} onVoltarConvite={conviteToken ? () => setTela("convite") : undefined} /> : <RegisterPage carregando={enviando} onVoltar={() => setTela("login")} onCadastrar={cadastrar} />}</AuthLayout>;
 }

@@ -1,5 +1,5 @@
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy import (
     Boolean,
     DateTime,
@@ -36,9 +36,56 @@ class Grupo(Base):
     valor_premio: Mapped[Decimal] = mapped_column(Numeric(18,2))
     quantidade_participantes: Mapped[int] = mapped_column(Integer)
     quantidade_ciclos: Mapped[int] = mapped_column(Integer)
+    compensacao_modelo: Mapped[str] = mapped_column(
+        String(30), default="SEM_COMPENSACAO"
+    )
+    compensacao_taxa_anual: Mapped[Decimal | None] = mapped_column(
+        Numeric(7, 6), nullable=True
+    )
     data_inicio: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     status: Mapped[str] = mapped_column(String(30), default="RASCUNHO")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    @property
+    def compensacao_total(self) -> Decimal:
+        if self.compensacao_modelo != "MODELO_B":
+            return Decimal("0.00")
+        from .groups.compensation import calcular_compensacao_total
+
+        return calcular_compensacao_total(
+            self.valor_cota,
+            self.quantidade_participantes,
+            self.compensacao_taxa_anual or Decimal("0.060000"),
+        )
+
+    @property
+    def valor_previsto_pagador_ultimo_ciclo(self) -> Decimal:
+        return (
+            self.valor_cota
+            + self.compensacao_total / (self.quantidade_participantes - 1)
+        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    @property
+    def total_previsto_ultimo_contemplado(self) -> Decimal:
+        return (
+            self.valor_cota * self.quantidade_participantes
+            + self.compensacao_total
+        )
+
+    @property
+    def total_efetivamente_transferido_ultimo_ciclo(self) -> Decimal:
+        return (
+            self.valor_cota * (self.quantidade_participantes - 1)
+            + self.compensacao_total
+        )
+
+    @property
+    def valor_cota_ultimo_ciclo(self) -> Decimal:
+        return self.valor_previsto_pagador_ultimo_ciclo
+
+    @property
+    def compensacao_somente_ultimo_ciclo(self) -> bool:
+        return self.compensacao_modelo == "MODELO_B"
 
 class Convite(Base):
     __tablename__ = "convites"
@@ -78,6 +125,9 @@ class Participante(Base):
 
 class Ciclo(Base):
     __tablename__ = "ciclos"
+    __table_args__ = (
+        UniqueConstraint("grupo_id", "numero", name="uq_ciclos_grupo_numero"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     grupo_id: Mapped[int] = mapped_column(ForeignKey("grupos.id"))
     numero: Mapped[int] = mapped_column(Integer)
@@ -87,11 +137,16 @@ class Ciclo(Base):
 
 class Pagamento(Base):
     __tablename__ = "pagamentos"
+    __table_args__ = (
+        UniqueConstraint(
+            "ciclo_id", "pagador_id", name="uq_pagamentos_ciclo_pagador"
+        ),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     ciclo_id: Mapped[int] = mapped_column(ForeignKey("ciclos.id"))
     pagador_id: Mapped[int] = mapped_column(ForeignKey("participantes.id"))
     recebedor_id: Mapped[int] = mapped_column(ForeignKey("participantes.id"))
-    valor: Mapped[float] = mapped_column(Numeric(12,2))
+    valor: Mapped[Decimal] = mapped_column(Numeric(12,2))
     status: Mapped[str] = mapped_column(String(30), default="PENDENTE")
     comprovante: Mapped[str | None] = mapped_column(Text, nullable=True)
     data_pagamento: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -101,7 +156,7 @@ class Contemplacao(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     ciclo_id: Mapped[int] = mapped_column(ForeignKey("ciclos.id"))
     participante_id: Mapped[int] = mapped_column(ForeignKey("participantes.id"))
-    valor: Mapped[float] = mapped_column(Numeric(12,2))
+    valor: Mapped[Decimal] = mapped_column(Numeric(12,2))
     status: Mapped[str] = mapped_column(String(30), default="REGISTRADA")
     data: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 

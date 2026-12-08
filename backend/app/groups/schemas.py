@@ -9,7 +9,7 @@ class GrupoCriacao(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     nome: str = Field(min_length=2, max_length=120)
-    valor_cota: Decimal = Field(gt=0, decimal_places=2)
+    valor_cota: Decimal = Field(gt=0, le=Decimal("1000.00"), decimal_places=2)
     quantidade_participantes: int = Field(ge=2, le=12)
     quantidade_ciclos: int = Field(ge=2)
     data_inicio: date
@@ -44,7 +44,9 @@ class GrupoAtualizacao(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     nome: str | None = Field(default=None, min_length=2, max_length=120)
-    valor_cota: Decimal | None = Field(default=None, gt=0, decimal_places=2)
+    valor_cota: Decimal | None = Field(
+        default=None, gt=0, le=Decimal("1000.00"), decimal_places=2
+    )
     quantidade_participantes: int | None = Field(default=None, ge=2, le=12)
     data_inicio: date | None = None
 
@@ -93,9 +95,41 @@ class GrupoResposta(BaseModel):
     valor_premio: Decimal
     quantidade_participantes: int
     quantidade_ciclos: int
+    compensacao_modelo: str
+    compensacao_taxa_anual: Decimal | None
+    compensacao_total: Decimal
+    valor_previsto_pagador_ultimo_ciclo: Decimal
+    total_previsto_ultimo_contemplado: Decimal
+    total_efetivamente_transferido_ultimo_ciclo: Decimal
+    valor_cota_ultimo_ciclo: Decimal
+    compensacao_somente_ultimo_ciclo: bool
     data_inicio: date
     status: str
     created_at: datetime
+
+
+class SimulacaoCompensacaoEntrada(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    valor_cota: Decimal = Field(
+        gt=0, le=Decimal("1000.00"), decimal_places=2
+    )
+    quantidade_participantes: int = Field(ge=2, le=12)
+
+
+class SimulacaoCompensacaoResposta(BaseModel):
+    valor_cota: Decimal
+    quantidade_participantes: int
+    quantidade_ciclos: int
+    compensacao_modelo: str
+    compensacao_taxa_anual: Decimal
+    compensacao_total: Decimal
+    valor_cota_ultimo_ciclo: Decimal
+    valor_previsto_pagador_ultimo_ciclo: Decimal
+    valor_premio: Decimal
+    total_previsto_ultimo_contemplado: Decimal
+    total_efetivamente_transferido_ultimo_ciclo: Decimal
+    compensacao_somente_ultimo_ciclo: bool
 
 
 class PapelGrupo(str, Enum):
@@ -108,6 +142,20 @@ class CategoriaGrupo(str, Enum):
     HISTORICO = "historico"
 
 
+class SituacaoCiclo(str, Enum):
+    ATUAL = "ATUAL"
+    PROXIMO = "PROXIMO"
+    CONCLUIDO = "CONCLUIDO"
+
+
+class SituacaoObrigacao(str, Enum):
+    PENDENTE = "PENDENTE"
+    AGUARDANDO_CONFIRMACAO = "AGUARDANDO_CONFIRMACAO"
+    CONFIRMADO = "CONFIRMADO"
+    REJEITADO = "REJEITADO"
+    ATRASADO = "ATRASADO"
+
+
 class GrupoComPapelResposta(GrupoResposta):
     papel: PapelGrupo
     gestor_nome: str
@@ -115,6 +163,13 @@ class GrupoComPapelResposta(GrupoResposta):
 
 class GrupoListaResposta(GrupoComPapelResposta):
     vagas_disponiveis: int
+    ciclo_atual: int | None = None
+    data_prevista_recebimento: date | None = None
+    situacao_recebimento: SituacaoCiclo | None = None
+    valor_obrigacao_atual: Decimal | None = None
+    prazo_obrigacao_atual: date | None = None
+    situacao_obrigacao_atual: SituacaoObrigacao | None = None
+    status_registro_obrigacao_atual: str | None = None
 
 
 class IntegranteGrupoResposta(BaseModel):
@@ -141,12 +196,6 @@ class GrupoDetalheResposta(GrupoComPapelResposta):
     ordem_recebimento: list[PosicaoSorteioResposta] | None = None
 
 
-class SituacaoCiclo(str, Enum):
-    ATUAL = "ATUAL"
-    PROXIMO = "PROXIMO"
-    CONCLUIDO = "CONCLUIDO"
-
-
 class CicloResposta(BaseModel):
     numero_ciclo: int
     nome: str
@@ -162,14 +211,6 @@ class ProgressoGrupoResposta(BaseModel):
     data_prevista_ciclo_atual: date
     ciclos: list[CicloResposta]
     grupo_concluido: bool = False
-
-
-class SituacaoObrigacao(str, Enum):
-    PENDENTE = "PENDENTE"
-    AGUARDANDO_CONFIRMACAO = "AGUARDANDO_CONFIRMACAO"
-    CONFIRMADO = "CONFIRMADO"
-    REJEITADO = "REJEITADO"
-    ATRASADO = "ATRASADO"
 
 
 class DeclaracaoPagamento(BaseModel):

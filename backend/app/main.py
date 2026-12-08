@@ -12,7 +12,7 @@ from .invites.router import router as invites_router
 from .notifications.router import router as notifications_router
 
 
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.9.0"
 
 
 def create_app(app_settings: Settings = settings) -> FastAPI:

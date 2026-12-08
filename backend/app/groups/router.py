@@ -15,6 +15,8 @@ from .schemas import (
     ProgressoGrupoResposta,
     ObrigacaoPagamentoResposta,
     DeclaracaoPagamento,
+    SimulacaoCompensacaoEntrada,
+    SimulacaoCompensacaoResposta,
 )
 from .service import (
     atualizar_grupo,
@@ -29,6 +31,7 @@ from .service import (
     avaliar_pagamento,
     preparar_sorteio,
     realizar_sorteio,
+    simular_compensacao,
 )
 
 
@@ -36,6 +39,17 @@ router = APIRouter(
     prefix="/groups",
     tags=["Grupos"],
 )
+
+
+@router.post(
+    "/compensation-preview",
+    response_model=SimulacaoCompensacaoResposta,
+)
+def consultar_simulacao_compensacao(
+    dados: SimulacaoCompensacaoEntrada,
+    usuario: Usuario = Depends(get_current_user),
+):
+    return simular_compensacao(dados)
 
 
 @router.get(

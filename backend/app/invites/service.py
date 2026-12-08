@@ -55,9 +55,19 @@ def consultar_convite(
         group_name=grupo.nome,
         manager_name=gestor_nome,
         quota_value=grupo.valor_cota,
+        valor_premio=grupo.valor_premio,
         participant_limit=grupo.quantidade_participantes,
+        quantidade_ciclos=grupo.quantidade_ciclos,
         available_slots=vagas_disponiveis,
         start_date=grupo.data_inicio.date(),
+        compensacao_modelo=grupo.compensacao_modelo,
+        compensacao_taxa_anual=grupo.compensacao_taxa_anual,
+        compensacao_total=grupo.compensacao_total,
+        valor_cota_ultimo_ciclo=grupo.valor_cota_ultimo_ciclo,
+        total_previsto_ultimo_contemplado=(
+            grupo.total_previsto_ultimo_contemplado
+        ),
+        compensacao_somente_ultimo_ciclo=(grupo.compensacao_somente_ultimo_ciclo),
     )
 
 

@@ -1,5 +1,5 @@
 import { requisicao } from "./auth";
-import type { ConviteGrupo, Grupo, GrupoAtualizacaoDados, GrupoCriacaoDados, GrupoDetalhe, GrupoLista, ObrigacaoPagamento, ProgressoGrupo } from "../types/groups";
+import type { ConviteGrupo, Grupo, GrupoAtualizacaoDados, GrupoCriacaoDados, GrupoDetalhe, GrupoLista, ObrigacaoPagamento, ProgressoGrupo, SimulacaoCompensacao } from "../types/groups";
 
 export const criarGrupo = (dados: GrupoCriacaoDados, token: string) =>
   requisicao<Grupo>("/groups", {
@@ -7,6 +7,15 @@ export const criarGrupo = (dados: GrupoCriacaoDados, token: string) =>
     headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify(dados),
   });
+
+export const simularCompensacaoGrupo = (
+  dados: Pick<GrupoCriacaoDados, "valor_cota" | "quantidade_participantes">,
+  token: string,
+) => requisicao<SimulacaoCompensacao>("/groups/compensation-preview", {
+  method: "POST",
+  headers: { Authorization: `Bearer ${token}` },
+  body: JSON.stringify(dados),
+});
 
 export type CategoriaGrupo = "acompanhamento" | "historico";
 

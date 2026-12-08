@@ -1,8 +1,9 @@
 import secrets
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -43,6 +44,13 @@ from .schemas import (
     SituacaoCiclo,
     ObrigacaoPagamentoResposta,
     SituacaoObrigacao,
+    SimulacaoCompensacaoEntrada,
+    SimulacaoCompensacaoResposta,
+)
+from .compensation import (
+    MODELO_COMPENSACAO_B,
+    TAXA_ANUAL_COMPENSACAO,
+    valores_ultimo_ciclo,
 )
 
 
@@ -99,6 +107,8 @@ def criar_grupo(
         valor_premio=dados.valor_cota * dados.quantidade_participantes,
         quantidade_participantes=dados.quantidade_participantes,
         quantidade_ciclos=dados.quantidade_ciclos,
+        compensacao_modelo=MODELO_COMPENSACAO_B,
+        compensacao_taxa_anual=TAXA_ANUAL_COMPENSACAO,
         data_inicio=datetime.combine(dados.data_inicio, time.min),
         status="RASCUNHO",
     )
@@ -121,6 +131,40 @@ def criar_grupo(
         raise
 
     return grupo
+
+
+def simular_compensacao(
+    dados: SimulacaoCompensacaoEntrada,
+) -> SimulacaoCompensacaoResposta:
+    compensacao, _ = valores_ultimo_ciclo(
+        dados.valor_cota,
+        dados.quantidade_participantes,
+        list(range(1, dados.quantidade_participantes)),
+        TAXA_ANUAL_COMPENSACAO,
+    )
+    valor_premio = dados.valor_cota * dados.quantidade_participantes
+    total_transferido = (
+        dados.valor_cota * (dados.quantidade_participantes - 1)
+        + compensacao
+    )
+    valor_cota_ultimo = (
+        dados.valor_cota
+        + compensacao / (dados.quantidade_participantes - 1)
+    ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return SimulacaoCompensacaoResposta(
+        valor_cota=dados.valor_cota,
+        quantidade_participantes=dados.quantidade_participantes,
+        quantidade_ciclos=dados.quantidade_participantes,
+        compensacao_modelo=MODELO_COMPENSACAO_B,
+        compensacao_taxa_anual=TAXA_ANUAL_COMPENSACAO,
+        compensacao_total=compensacao,
+        valor_cota_ultimo_ciclo=valor_cota_ultimo,
+        valor_previsto_pagador_ultimo_ciclo=valor_cota_ultimo,
+        valor_premio=valor_premio,
+        total_previsto_ultimo_contemplado=valor_premio + compensacao,
+        total_efetivamente_transferido_ultimo_ciclo=total_transferido,
+        compensacao_somente_ultimo_ciclo=True,
+    )
 
 
 def _grupo_com_papel(
@@ -181,15 +225,132 @@ def listar_grupos_do_usuario(
     elif categoria == CategoriaGrupo.HISTORICO:
         consulta = consulta.where(Grupo.status.in_(("ENCERRADO", "CANCELADO")))
     grupos = db.execute(consulta).all()
-    return [
-        GrupoListaResposta(
+    ids_ativos = [grupo.id for grupo, _, _ in grupos if grupo.status == "ATIVO"]
+    integrantes_por_grupo: dict[int, list[tuple[Participante, Usuario]]] = {
+        grupo_id: [] for grupo_id in ids_ativos
+    }
+    ciclos_concluidos: dict[int, set[int]] = {grupo_id: set() for grupo_id in ids_ativos}
+    if ids_ativos:
+        for participante, integrante in db.execute(
+            select(Participante, Usuario)
+            .join(Usuario, Usuario.id == Participante.usuario_id)
+            .where(
+                Participante.grupo_id.in_(ids_ativos),
+                Participante.status == "ATIVO",
+            )
+            .order_by(Participante.id)
+        ).all():
+            integrantes_por_grupo[participante.grupo_id].append(
+                (participante, integrante)
+            )
+        for grupo_id, numero in db.execute(
+            select(Ciclo.grupo_id, Ciclo.numero).where(
+                Ciclo.grupo_id.in_(ids_ativos),
+                Ciclo.status == "CONCLUIDO",
+            )
+        ).all():
+            ciclos_concluidos[grupo_id].add(numero)
+
+    ciclos_atuais = {
+        grupo.id: _numero_ciclo_atual_por_concluidos(
+            grupo, ciclos_concluidos.get(grupo.id, set())
+        )
+        for grupo, _, _ in grupos
+        if grupo.status == "ATIVO"
+    }
+    pagamentos_atuais: dict[tuple[int, int], Pagamento] = {}
+    pares_ciclos_atuais = [
+        (grupo_id, numero)
+        for grupo_id, numero in ciclos_atuais.items()
+        if numero >= 1
+    ]
+    if pares_ciclos_atuais:
+        for ciclo, pagamento in db.execute(
+            select(Ciclo, Pagamento)
+            .outerjoin(Pagamento, Pagamento.ciclo_id == Ciclo.id)
+            .where(tuple_(Ciclo.grupo_id, Ciclo.numero).in_(pares_ciclos_atuais))
+        ).all():
+            if pagamento is not None:
+                pagamentos_atuais[(ciclo.grupo_id, pagamento.pagador_id)] = pagamento
+
+    respostas = []
+    for grupo, gestor_nome, quantidade_atual in grupos:
+        ciclo_atual = None
+        data_prevista_recebimento = None
+        situacao_recebimento = None
+        valor_obrigacao_atual = None
+        prazo_obrigacao_atual = None
+        situacao_obrigacao_atual = None
+        status_registro_obrigacao_atual = None
+        if grupo.status == "ATIVO":
+            concluidos = ciclos_concluidos.get(grupo.id, set())
+            ciclo_atual = ciclos_atuais[grupo.id]
+            integrantes = integrantes_por_grupo.get(grupo.id, [])
+            participante_usuario = next(
+                (participante for participante, _ in integrantes
+                 if participante.usuario_id == usuario.id),
+                None,
+            )
+            posicao = (
+                participante_usuario.ordem_sorteio
+                if participante_usuario is not None else None
+            )
+            if posicao is not None:
+                data_prevista_recebimento = _data_prevista_recebimento(
+                    grupo, posicao
+                )
+                situacao_recebimento = (
+                    SituacaoCiclo.CONCLUIDO
+                    if posicao in concluidos
+                    else SituacaoCiclo.ATUAL
+                    if posicao == ciclo_atual
+                    else SituacaoCiclo.PROXIMO
+                )
+            contemplados = [
+                participante for participante, _ in integrantes
+                if participante.ordem_sorteio == ciclo_atual
+            ]
+            if (
+                participante_usuario is not None
+                and len(integrantes) == grupo.quantidade_participantes
+                and len(contemplados) == 1
+                and participante_usuario.id != contemplados[0].id
+            ):
+                valores = _valores_obrigacoes(
+                    grupo, integrantes, contemplados[0], ciclo_atual
+                )
+                pagamento = pagamentos_atuais.get(
+                    (grupo.id, participante_usuario.id)
+                )
+                data_prevista_ciclo = _data_prevista_recebimento(
+                    grupo, ciclo_atual
+                )
+                valor_obrigacao_atual = valores[participante_usuario.id]
+                prazo_obrigacao_atual = data_prevista_ciclo - timedelta(days=5)
+                situacao_obrigacao_atual = _classificar_situacao_obrigacao(
+                    pagamento, (data_prevista_ciclo - date.today()).days
+                )
+                status_registro_obrigacao_atual = (
+                    pagamento.status if pagamento is not None else None
+                )
+        respostas.append(GrupoListaResposta(
             **_grupo_com_papel(grupo, usuario, gestor_nome).model_dump(),
             vagas_disponiveis=max(
                 grupo.quantidade_participantes - quantidade_atual, 0
             ),
-        )
-        for grupo, gestor_nome, quantidade_atual in grupos
-    ]
+            ciclo_atual=ciclo_atual,
+            data_prevista_recebimento=data_prevista_recebimento,
+            situacao_recebimento=situacao_recebimento,
+            valor_obrigacao_atual=valor_obrigacao_atual,
+            prazo_obrigacao_atual=prazo_obrigacao_atual,
+            situacao_obrigacao_atual=situacao_obrigacao_atual,
+            status_registro_obrigacao_atual=status_registro_obrigacao_atual,
+        ))
+    return respostas
+
+
+def _data_prevista_recebimento(grupo: Grupo, posicao: int) -> date:
+    return (grupo.data_inicio + timedelta(days=(posicao - 1) * 30)).date()
 
 
 def obter_grupo_do_usuario(
@@ -265,11 +426,9 @@ def obter_grupo_do_usuario(
                     if integrante.id == grupo.gestor_id
                     else PapelGrupo.PARTICIPANTE
                 ),
-                data_prevista=(
-                    grupo.data_inicio + timedelta(
-                        days=(participante.ordem_sorteio - 1) * 30
-                    )
-                ).date(),
+                data_prevista=_data_prevista_recebimento(
+                    grupo, participante.ordem_sorteio
+                ),
             )
             for participante, integrante in sorted(
                 integrantes,
@@ -328,6 +487,12 @@ def _numero_ciclo_atual(grupo: Grupo, db: Session) -> int:
     concluidos = set(db.scalars(select(Ciclo.numero).where(
         Ciclo.grupo_id == grupo.id, Ciclo.status == "CONCLUIDO"
     )).all())
+    return _numero_ciclo_atual_por_concluidos(grupo, concluidos)
+
+
+def _numero_ciclo_atual_por_concluidos(
+    grupo: Grupo, concluidos: set[int]
+) -> int:
     return next((numero for numero in range(1, grupo.quantidade_ciclos + 1)
                  if numero not in concluidos), grupo.quantidade_ciclos + 1)
 
@@ -360,6 +525,21 @@ def _contexto_pagamentos(
     return grupo, integrantes, *contemplados[0]
 
 
+def _classificar_situacao_obrigacao(
+    pagamento: Pagamento | None,
+    dias_ate_data_prevista: int,
+) -> SituacaoObrigacao:
+    if pagamento is not None and pagamento.status == "CONFIRMADO":
+        return SituacaoObrigacao.CONFIRMADO
+    if pagamento is not None and pagamento.status == "REJEITADO":
+        return SituacaoObrigacao.REJEITADO
+    if dias_ate_data_prevista <= 0:
+        return SituacaoObrigacao.ATRASADO
+    if pagamento is not None:
+        return SituacaoObrigacao.AGUARDANDO_CONFIRMACAO
+    return SituacaoObrigacao.PENDENTE
+
+
 def _obrigacoes_pagamento(
     grupo: Grupo, integrantes: list[tuple[Participante, Usuario]],
     contemplado: Participante, recebedor: Usuario, numero_ciclo: int,
@@ -381,6 +561,9 @@ def _obrigacoes_pagamento(
         and numero_ciclo == _numero_ciclo_atual(grupo, db)
     )
     pode_avaliar_ciclo = usuario.id == recebedor.id and ciclo_atual_ativo
+    valores_por_pagador = _valores_obrigacoes(
+        grupo, integrantes, contemplado, numero_ciclo
+    )
     return [
         ObrigacaoPagamentoResposta(
             grupo_id=grupo.id,
@@ -401,7 +584,7 @@ def _obrigacoes_pagamento(
                 )
                 else None
             ),
-            valor=grupo.valor_cota,
+            valor=valores_por_pagador[participante.id],
             data_prevista=data_prevista,
             prazo_pagamento=prazo,
             dias_ate_data_prevista=dias_ate_data,
@@ -409,12 +592,8 @@ def _obrigacoes_pagamento(
             alerta_prazo=1 <= dias_ate_data <= 5 and (
                 participante.id not in pagamentos or pagamentos[participante.id].status == "REJEITADO"
             ),
-            situacao=(
-                SituacaoObrigacao.CONFIRMADO if participante.id in pagamentos and pagamentos[participante.id].status == "CONFIRMADO"
-                else SituacaoObrigacao.REJEITADO if participante.id in pagamentos and pagamentos[participante.id].status == "REJEITADO"
-                else SituacaoObrigacao.ATRASADO if dias_ate_data <= 0
-                else SituacaoObrigacao.AGUARDANDO_CONFIRMACAO if participante.id in pagamentos
-                else SituacaoObrigacao.PENDENTE
+            situacao=_classificar_situacao_obrigacao(
+                pagamentos.get(participante.id), dias_ate_data
             ),
             status_registro=pagamentos[participante.id].status if participante.id in pagamentos else None,
             declarado_em=pagamentos[participante.id].data_pagamento if participante.id in pagamentos else None,
@@ -427,6 +606,31 @@ def _obrigacoes_pagamento(
         for participante, pagador in integrantes
         if participante.id != contemplado.id
     ]
+
+
+def _valores_obrigacoes(
+    grupo: Grupo,
+    integrantes: list[tuple[Participante, Usuario]],
+    contemplado: Participante,
+    numero_ciclo: int,
+) -> dict[int, Decimal]:
+    pagadores = [
+        participante.id
+        for participante, _ in integrantes
+        if participante.id != contemplado.id
+    ]
+    if (
+        grupo.compensacao_modelo == MODELO_COMPENSACAO_B
+        and numero_ciclo == grupo.quantidade_ciclos
+    ):
+        _, valores = valores_ultimo_ciclo(
+            grupo.valor_cota,
+            grupo.quantidade_participantes,
+            pagadores,
+            grupo.compensacao_taxa_anual or TAXA_ANUAL_COMPENSACAO,
+        )
+        return valores
+    return {pagador_id: grupo.valor_cota for pagador_id in pagadores}
 
 
 def listar_obrigacoes_pagamento(
@@ -519,6 +723,9 @@ def declarar_pagamento(
     )) if ciclo else None
     if pagamento_existente and pagamento_existente.status != "REJEITADO":
         raise HTTPException(status_code=409, detail="Pagamento já declarado neste ciclo.")
+    valor_obrigacao = _valores_obrigacoes(
+        grupo, integrantes, contemplado, numero_ciclo
+    )[pagador.id]
     try:
         if ciclo is None:
             ciclo = Ciclo(grupo_id=grupo.id, numero=numero_ciclo,
@@ -528,11 +735,12 @@ def declarar_pagamento(
             db.flush()
         if pagamento_existente:
             pagamento_existente.status = "AGUARDANDO_CONFIRMACAO"
+            pagamento_existente.valor = valor_obrigacao
             pagamento_existente.data_pagamento = datetime.utcnow()
         else:
             db.add(Pagamento(
                 ciclo_id=ciclo.id, pagador_id=pagador.id, recebedor_id=contemplado.id,
-                valor=grupo.valor_cota, status="AGUARDANDO_CONFIRMACAO",
+                valor=valor_obrigacao, status="AGUARDANDO_CONFIRMACAO",
                 data_pagamento=datetime.utcnow(),
             ))
         db.commit()

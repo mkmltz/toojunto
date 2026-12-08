@@ -9,9 +9,9 @@ def test_health():
     assert response.json() == {
         "status": "ok",
         "service": "toojunto-api",
-        "version": "0.3.0",
+        "version": "0.9.0",
     }
-    assert app.version == APP_VERSION == "0.3.0"
+    assert app.version == APP_VERSION == "0.9.0"
 
 
 def test_health_db():

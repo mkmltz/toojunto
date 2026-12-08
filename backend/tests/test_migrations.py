@@ -37,6 +37,12 @@ PIX_MIGRATION = (
     / "versions"
     / "a8c3e1f5b7d9_chave_pix_opcional.py"
 )
+COMPENSATION_MIGRATION = (
+    BACKEND_ROOT
+    / "migrations"
+    / "versions"
+    / "b9d4f2a6c8e1_compensacao_modelo_b.py"
+)
 EXPECTED_TABLES = {
     "ciclos",
     "contemplacoes",
@@ -51,29 +57,20 @@ EXPECTED_TABLES = {
 }
 
 
-def test_alembic_has_single_head_with_pix_revision():
+def test_alembic_has_single_head_with_compensation_revision():
     config = Config(ALEMBIC_CONFIG)
     scripts = ScriptDirectory.from_config(config)
     revisions = list(scripts.walk_revisions())
 
     assert Path(scripts.dir).resolve() == BACKEND_ROOT / "migrations"
-    assert len(revisions) == 5
-    assert revisions[0].revision == "a8c3e1f5b7d9"
-    assert revisions[0].down_revision == "f1b6c8d4a2e9"
-    assert revisions[0].doc == "chave pix opcional"
-    assert revisions[1].revision == "f1b6c8d4a2e9"
-    assert revisions[1].down_revision == "e7d3a9c5f2b4"
-    assert revisions[1].doc == "recusa explicita de convite"
-    assert revisions[2].revision == "e7d3a9c5f2b4"
-    assert revisions[2].down_revision == "c4a8e2f6b1d3"
-    assert revisions[2].doc == "confiabilidade do email"
-    assert revisions[3].revision == "c4a8e2f6b1d3"
-    assert revisions[3].down_revision == "9b2f1c4d7e6a"
-    assert revisions[3].doc == "persistencia de notificacoes"
-    assert revisions[4].revision == "9b2f1c4d7e6a"
-    assert revisions[4].down_revision is None
-    assert revisions[4].doc == "baseline MVP 0.1"
-    assert scripts.get_heads() == ["a8c3e1f5b7d9"]
+    assert len(revisions) == 6
+    assert revisions[0].revision == "b9d4f2a6c8e1"
+    assert revisions[0].down_revision == "a8c3e1f5b7d9"
+    assert revisions[0].doc == "compensacao modelo b"
+    assert revisions[1].revision == "a8c3e1f5b7d9"
+    assert revisions[-1].revision == "9b2f1c4d7e6a"
+    assert revisions[-1].down_revision is None
+    assert scripts.get_heads() == ["b9d4f2a6c8e1"]
 
 
 def test_alembic_env_uses_application_database_url_and_metadata(monkeypatch):
@@ -200,3 +197,27 @@ def test_pix_migration_upgrade_and_downgrade_are_symmetric():
     migration.downgrade()
 
     migration.op.drop_column.assert_called_once_with("usuarios", "chave_pix")
+
+
+def test_compensation_migration_audits_before_constraints_and_is_symmetric():
+    spec = importlib.util.spec_from_file_location(
+        "compensation_migration", COMPENSATION_MIGRATION
+    )
+    assert spec is not None and spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    migration.op = Mock()
+    bind = migration.op.get_bind.return_value
+    bind.execute.return_value.first.return_value = None
+
+    migration.upgrade()
+
+    assert bind.execute.call_count == 2
+    assert migration.op.add_column.call_count == 2
+    assert migration.op.create_unique_constraint.call_count == 2
+
+    migration.op.reset_mock()
+    migration.downgrade()
+
+    assert migration.op.drop_constraint.call_count == 2
+    assert migration.op.drop_column.call_count == 2

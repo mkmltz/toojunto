@@ -24,9 +24,32 @@ export interface Grupo {
   valor_premio: string;
   quantidade_participantes: number;
   quantidade_ciclos: number;
+  compensacao_modelo?: "MODELO_B" | "SEM_COMPENSACAO" | string;
+  compensacao_taxa_anual?: string | null;
+  compensacao_total?: string;
+  valor_previsto_pagador_ultimo_ciclo?: string;
+  total_previsto_ultimo_contemplado?: string;
+  total_efetivamente_transferido_ultimo_ciclo?: string;
+  valor_cota_ultimo_ciclo?: string;
+  compensacao_somente_ultimo_ciclo?: boolean;
   data_inicio: string;
   status: "RASCUNHO" | string;
   created_at: string;
+}
+
+export interface SimulacaoCompensacao {
+  valor_cota: string;
+  quantidade_participantes: number;
+  quantidade_ciclos: number;
+  compensacao_modelo: "MODELO_B";
+  compensacao_taxa_anual: string;
+  compensacao_total: string;
+  valor_cota_ultimo_ciclo: string;
+  valor_previsto_pagador_ultimo_ciclo: string;
+  valor_premio: string;
+  total_previsto_ultimo_contemplado: string;
+  total_efetivamente_transferido_ultimo_ciclo: string;
+  compensacao_somente_ultimo_ciclo: boolean;
 }
 
 export interface GrupoComPapel extends Grupo {
@@ -36,6 +59,13 @@ export interface GrupoComPapel extends Grupo {
 
 export interface GrupoLista extends GrupoComPapel {
   vagas_disponiveis: number;
+  ciclo_atual?: number | null;
+  data_prevista_recebimento?: string | null;
+  situacao_recebimento?: SituacaoCiclo | null;
+  valor_obrigacao_atual?: string | null;
+  prazo_obrigacao_atual?: string | null;
+  situacao_obrigacao_atual?: SituacaoObrigacao | null;
+  status_registro_obrigacao_atual?: string | null;
 }
 
 export interface IntegranteGrupo {

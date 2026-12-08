@@ -163,13 +163,98 @@ def test_consulta_publica_retorna_somente_dados_essenciais(contexto_convite):
         "group_name": "Grupo convidado",
         "manager_name": "Gestor",
         "quota_value": "150.00",
+        "valor_premio": "450.00",
         "participant_limit": 3,
+        "quantidade_ciclos": 3,
+        "compensacao_modelo": "MODELO_B",
+        "compensacao_taxa_anual": "0.060000",
+        "compensacao_total": "2.19",
+        "valor_cota_ultimo_ciclo": "151.10",
+        "total_previsto_ultimo_contemplado": "452.19",
+        "compensacao_somente_ultimo_ciclo": True,
         "available_slots": 2,
         "start_date": date.today().isoformat(),
     }
     assert "email" not in response.json()
     assert "telefone" not in response.json()
     assert "gestor_id" not in response.json()
+
+
+def test_valores_publicos_do_convite_coincidem_com_consulta_autenticada(
+    contexto_convite,
+):
+    gestor, *_ = contexto_convite
+    grupo, convite = criar_grupo_e_convite(gestor, quantidade_participantes=5)
+
+    publico = client.get(f"/invites/{convite['token']}")
+    autenticado = client.get(f"/groups/{grupo['id']}", headers=headers(gestor))
+
+    assert publico.status_code == 200
+    assert autenticado.status_code == 200
+    dados_publicos = publico.json()
+    dados_grupo = autenticado.json()
+    assert dados_publicos["valor_premio"] == dados_grupo["valor_premio"]
+    assert dados_publicos["quantidade_ciclos"] == dados_grupo["quantidade_ciclos"]
+    assert (
+        dados_publicos["compensacao_taxa_anual"]
+        == dados_grupo["compensacao_taxa_anual"]
+    )
+    assert dados_publicos["compensacao_total"] == dados_grupo["compensacao_total"]
+    assert (
+        dados_publicos["valor_cota_ultimo_ciclo"]
+        == dados_grupo["valor_cota_ultimo_ciclo"]
+    )
+    assert (
+        dados_publicos["total_previsto_ultimo_contemplado"]
+        == dados_grupo["total_previsto_ultimo_contemplado"]
+    )
+
+
+def test_consulta_publica_trata_grupo_sem_compensacao(contexto_convite):
+    gestor, *_ = contexto_convite
+    grupo, convite = criar_grupo_e_convite(gestor)
+    db = SessionLocal()
+    try:
+        grupo_persistido = db.get(Grupo, grupo["id"])
+        grupo_persistido.compensacao_modelo = "SEM_COMPENSACAO"
+        grupo_persistido.compensacao_taxa_anual = None
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.get(f"/invites/{convite['token']}")
+
+    assert response.status_code == 200
+    dados = response.json()
+    assert dados["compensacao_modelo"] == "SEM_COMPENSACAO"
+    assert dados["compensacao_taxa_anual"] is None
+    assert dados["compensacao_total"] == "0.00"
+    assert dados["valor_cota_ultimo_ciclo"] == "150.00"
+    assert dados["total_previsto_ultimo_contemplado"] == "450.00"
+    assert dados["compensacao_somente_ultimo_ciclo"] is False
+
+
+def test_consulta_publica_nao_expoe_dados_pessoais_ou_internos(
+    contexto_convite,
+):
+    gestor, *_ = contexto_convite
+    _, convite = criar_grupo_e_convite(gestor)
+
+    response = client.get(f"/invites/{convite['token']}")
+
+    assert response.status_code == 200
+    campos_proibidos = {
+        "id",
+        "group_id",
+        "gestor_id",
+        "participants",
+        "participantes",
+        "email",
+        "telefone",
+        "chave_pix",
+        "dados_bancarios",
+    }
+    assert campos_proibidos.isdisjoint(response.json())
 
 
 def test_consultar_convite_nao_cria_participacao(contexto_convite):

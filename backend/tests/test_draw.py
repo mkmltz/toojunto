@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
+from decimal import Decimal
 from threading import Barrier
 from unittest.mock import Mock
 from uuid import uuid4
@@ -1072,11 +1073,22 @@ def test_us012_conclusao_avanco_e_encerramento(contexto):
         caminho, obrigacoes = _pagamentos_do_ciclo(grupo["id"], numero, contexto)
         assert len(obrigacoes) == 2
         assert all(o["recebedor_nome"] == contemplado.nome for o in obrigacoes)
+        if numero < 3:
+            assert {o["valor"] for o in obrigacoes} == {"100.00"}
+        else:
+            resumo = client.get(
+                f"/groups/{grupo['id']}", headers=headers(gestor)
+            ).json()
+            assert sum(Decimal(o["valor"]) for o in obrigacoes) == Decimal(
+                resumo["total_efetivamente_transferido_ultimo_ciclo"]
+            )
+            assert all(Decimal(o["valor"]) > Decimal("100.00") for o in obrigacoes)
         assert all(o["data_prevista"] == (inicio + timedelta(days=(numero - 1) * 30)).isoformat() for o in obrigacoes)
         for indice, obrigacao in enumerate(obrigacoes):
             pagador = usuarios_por_nome[obrigacao["pagador_nome"]]
             declarada = client.post(caminho, headers=headers(pagador))
             assert declarada.status_code == 201
+            assert declarada.json()["valor"] == obrigacao["valor"]
             pagamento_id = declarada.json()["pagamento_id"]
             assert client.post(f"{caminho}/{pagamento_id}/confirm", headers=headers(gestor if contemplado != gestor else pagador)).status_code == 403
             confirmada = client.post(f"{caminho}/{pagamento_id}/confirm", headers=headers(contemplado))

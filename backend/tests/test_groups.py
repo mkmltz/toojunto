@@ -6,16 +6,18 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from jose import jwt
-from sqlalchemy import delete, select
+from sqlalchemy import delete, event, func, select
 
 from app.auth.security import ALGORITHM, criar_token_acesso, gerar_hash_senha
 from app.config import settings
-from app.db import SessionLocal
+from app.db import SessionLocal, engine
 from app.groups.schemas import GrupoAtualizacao, GrupoCriacao
+from app.groups.compensation import valores_ultimo_ciclo
 from app.groups.service import atualizar_grupo, cancelar_grupo, criar_grupo
 from app.main import app
 from app.models import (
-    Convite, EntregaEmail, Grupo, Notificacao, Participante, Usuario,
+    Ciclo, Convite, EntregaEmail, Grupo, Notificacao, Pagamento,
+    Participante, Usuario,
 )
 
 
@@ -167,6 +169,14 @@ def test_participantes_e_ciclos_iguais_sao_aceitos(usuario):
         "valor_premio": "2000.00",
         "quantidade_participantes": 10,
         "quantidade_ciclos": 10,
+        "compensacao_modelo": "MODELO_B",
+        "compensacao_taxa_anual": "0.060000",
+        "compensacao_total": "44.38",
+        "valor_previsto_pagador_ultimo_ciclo": "204.93",
+        "total_previsto_ultimo_contemplado": "2044.38",
+        "total_efetivamente_transferido_ultimo_ciclo": "1844.38",
+        "valor_cota_ultimo_ciclo": "204.93",
+        "compensacao_somente_ultimo_ciclo": True,
         "data_inicio": date.today().isoformat(),
         "status": "RASCUNHO",
         "created_at": response.json()["created_at"],
@@ -186,6 +196,78 @@ def test_criacao_aceita_limite_de_12_e_preserva_ciclos_derivados(usuario):
     assert response.status_code == 201
     assert response.json()["quantidade_participantes"] == 12
     assert response.json()["quantidade_ciclos"] == 12
+
+
+@pytest.mark.parametrize(
+    ("valor_cota", "status_esperado"),
+    [("1000.00", 201), ("1000.01", 422)],
+)
+def test_limite_nominal_da_cota_na_criacao(usuario, valor_cota, status_esperado):
+    response = client.post(
+        "/groups",
+        json=dados_grupo(valor_cota=valor_cota),
+        headers=cabecalho_autorizacao(usuario),
+    )
+
+    assert response.status_code == status_esperado
+
+
+@pytest.mark.parametrize("participantes", [2, 8, 10, 12])
+def test_simulacao_compensacao_reutiliza_contrato_sem_persistir(
+    usuario,
+    participantes,
+):
+    db = SessionLocal()
+    quantidade_antes = len(db.scalars(select(Grupo)).all())
+    db.close()
+
+    response = client.post(
+        "/groups/compensation-preview",
+        json={
+            "valor_cota": "100.00",
+            "quantidade_participantes": participantes,
+        },
+        headers=cabecalho_autorizacao(usuario),
+    )
+
+    assert response.status_code == 200
+    dados = response.json()
+    assert dados["valor_cota"] == "100.00"
+    assert dados["quantidade_participantes"] == participantes
+    assert dados["quantidade_ciclos"] == participantes
+    assert dados["compensacao_modelo"] == "MODELO_B"
+    assert dados["compensacao_taxa_anual"] == "0.060000"
+    assert dados["valor_premio"] == f"{participantes * 100}.00"
+    assert Decimal(dados["total_previsto_ultimo_contemplado"]) == (
+        Decimal(dados["valor_premio"])
+        + Decimal(dados["compensacao_total"])
+    )
+    assert Decimal(dados["total_efetivamente_transferido_ultimo_ciclo"]) == (
+        Decimal("100.00") * (participantes - 1)
+        + Decimal(dados["compensacao_total"])
+    )
+    assert dados["valor_cota_ultimo_ciclo"] == dados[
+        "valor_previsto_pagador_ultimo_ciclo"
+    ]
+    assert dados["compensacao_somente_ultimo_ciclo"] is True
+
+    db = SessionLocal()
+    try:
+        assert len(db.scalars(select(Grupo)).all()) == quantidade_antes
+    finally:
+        db.close()
+
+
+def test_simulacao_exige_autenticacao_e_valida_limite_da_cota(usuario):
+    payload = {"valor_cota": "1000.01", "quantidade_participantes": 10}
+
+    assert client.post("/groups/compensation-preview", json=payload).status_code == 401
+    response = client.post(
+        "/groups/compensation-preview",
+        json=payload,
+        headers=cabecalho_autorizacao(usuario),
+    )
+    assert response.status_code == 422
 
 
 @pytest.mark.parametrize("quantidade", [13, 1000])
@@ -446,6 +528,22 @@ def test_edicao_aceita_limite_de_12_e_recalcula_ciclos(usuario):
     assert response.status_code == 200
     assert response.json()["quantidade_participantes"] == 12
     assert response.json()["quantidade_ciclos"] == 12
+
+
+@pytest.mark.parametrize(
+    ("valor_cota", "status_esperado"),
+    [("1000.00", 200), ("1000.01", 422)],
+)
+def test_limite_nominal_da_cota_na_edicao(usuario, valor_cota, status_esperado):
+    grupo = criar_grupo_via_api(usuario)
+
+    response = client.patch(
+        f"/groups/{grupo['id']}",
+        json={"valor_cota": valor_cota},
+        headers=cabecalho_autorizacao(usuario),
+    )
+
+    assert response.status_code == status_esperado
 
 
 @pytest.mark.parametrize("quantidade", [13, 1000])
@@ -864,6 +962,13 @@ def test_listagem_retorna_grupo_do_gestor_com_papel_gestor(usuario):
             "papel": "GESTOR",
             "gestor_nome": usuario.nome,
             "vagas_disponiveis": 9,
+            "ciclo_atual": None,
+            "data_prevista_recebimento": None,
+            "situacao_recebimento": None,
+            "valor_obrigacao_atual": None,
+            "prazo_obrigacao_atual": None,
+            "situacao_obrigacao_atual": None,
+            "status_registro_obrigacao_atual": None,
         }
     ]
 
@@ -887,6 +992,13 @@ def test_listagem_retorna_grupo_associado_com_papel_participante(
             "papel": "PARTICIPANTE",
             "gestor_nome": usuario.nome,
             "vagas_disponiveis": 8,
+            "ciclo_atual": None,
+            "data_prevista_recebimento": None,
+            "situacao_recebimento": None,
+            "valor_obrigacao_atual": None,
+            "prazo_obrigacao_atual": None,
+            "situacao_obrigacao_atual": None,
+            "status_registro_obrigacao_atual": None,
         }
     ]
     assert "gestor_email" not in response.json()[0]
@@ -1053,6 +1165,17 @@ def test_listagem_filtra_grupos_por_categoria(
             "quantidade_participantes", "quantidade_ciclos", "data_inicio",
             "status", "created_at", "papel", "gestor_nome",
             "vagas_disponiveis",
+            "compensacao_modelo", "compensacao_taxa_anual",
+            "compensacao_total", "valor_previsto_pagador_ultimo_ciclo",
+            "total_previsto_ultimo_contemplado",
+            "total_efetivamente_transferido_ultimo_ciclo",
+            "valor_cota_ultimo_ciclo",
+            "compensacao_somente_ultimo_ciclo",
+            "ciclo_atual", "data_prevista_recebimento",
+            "situacao_recebimento",
+            "valor_obrigacao_atual", "prazo_obrigacao_atual",
+            "situacao_obrigacao_atual",
+            "status_registro_obrigacao_atual",
         }
         for grupo in response.json()
     )
@@ -1452,3 +1575,547 @@ def test_consultas_de_grupo_rejeitam_token_expirado(usuario, caminho):
     )
 
     assert response.status_code == 401
+
+
+def _ativar_grupo_com_ordem(grupo_id: int, ordens: dict[int, int]) -> None:
+    db = SessionLocal()
+    try:
+        db.get(Grupo, grupo_id).status = "ATIVO"
+        participantes = db.scalars(
+            select(Participante).where(Participante.grupo_id == grupo_id)
+        ).all()
+        for participante in participantes:
+            participante.ordem_sorteio = ordens[participante.usuario_id]
+        db.commit()
+    finally:
+        db.close()
+
+
+def _remover_ciclos(grupo_id: int) -> None:
+    db = SessionLocal()
+    try:
+        ids_ciclos = select(Ciclo.id).where(Ciclo.grupo_id == grupo_id)
+        db.execute(delete(Pagamento).where(Pagamento.ciclo_id.in_(ids_ciclos)))
+        db.execute(delete(Ciclo).where(Ciclo.grupo_id == grupo_id))
+        db.commit()
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize("estado", ["RASCUNHO", "SORTEIO", "ENCERRADO", "CANCELADO"])
+def test_resumo_pessoal_fica_nulo_fora_de_grupo_ativo(usuario, estado):
+    grupo = criar_grupo_via_api(usuario, nome=f"Resumo {estado}")
+    db = SessionLocal()
+    try:
+        db.get(Grupo, grupo["id"]).status = estado
+        db.commit()
+    finally:
+        db.close()
+    categoria = "historico" if estado in ("ENCERRADO", "CANCELADO") else "acompanhamento"
+
+    response = client.get(
+        f"/groups?categoria={categoria}",
+        headers=cabecalho_autorizacao(usuario),
+    )
+
+    item = next(item for item in response.json() if item["id"] == grupo["id"])
+    assert response.status_code == 200
+    assert item["ciclo_atual"] is None
+    assert item["data_prevista_recebimento"] is None
+    assert item["situacao_recebimento"] is None
+    assert item["valor_obrigacao_atual"] is None
+    assert item["prazo_obrigacao_atual"] is None
+    assert item["situacao_obrigacao_atual"] is None
+    assert item["status_registro_obrigacao_atual"] is None
+
+
+@pytest.mark.parametrize("modelo", ["MODELO_B", "SEM_COMPENSACAO"])
+def test_gestor_e_primeiro_ciclo_sem_registro_fisico_sao_atuais(
+    usuario, modelo,
+):
+    grupo = criar_grupo_via_api(
+        usuario, nome="Primeiro ciclo sem registro",
+        quantidade_participantes=2, quantidade_ciclos=2,
+    )
+    db = SessionLocal()
+    try:
+        db.get(Grupo, grupo["id"]).compensacao_modelo = modelo
+        db.commit()
+    finally:
+        db.close()
+    _ativar_grupo_com_ordem(grupo["id"], {usuario.id: 1})
+
+    response = client.get(
+        "/groups?categoria=acompanhamento",
+        headers=cabecalho_autorizacao(usuario),
+    )
+
+    item = next(item for item in response.json() if item["id"] == grupo["id"])
+    assert item["ciclo_atual"] == 1
+    assert item["data_prevista_recebimento"] == grupo["data_inicio"]
+    assert item["situacao_recebimento"] == "ATUAL"
+
+
+def test_participante_e_identificado_por_id_mesmo_com_nomes_iguais(
+    usuario, outro_usuario,
+):
+    grupo = criar_grupo_via_api(
+        usuario, nome="Participantes homonimos",
+        quantidade_participantes=2, quantidade_ciclos=2,
+    )
+    associar_usuario_ao_grupo(outro_usuario, grupo["id"])
+    db = SessionLocal()
+    try:
+        db.get(Usuario, outro_usuario.id).nome = usuario.nome
+        db.commit()
+    finally:
+        db.close()
+    _ativar_grupo_com_ordem(grupo["id"], {usuario.id: 1, outro_usuario.id: 2})
+
+    response = client.get(
+        "/groups?categoria=acompanhamento",
+        headers=cabecalho_autorizacao(outro_usuario),
+    )
+
+    item = next(item for item in response.json() if item["id"] == grupo["id"])
+    assert item["ciclo_atual"] == 1
+    assert item["data_prevista_recebimento"] == (
+        date.fromisoformat(grupo["data_inicio"]) + timedelta(days=30)
+    ).isoformat()
+    assert item["situacao_recebimento"] == "PROXIMO"
+
+
+def test_avanco_oficial_atualiza_situacoes_pessoais(usuario, outro_usuario):
+    grupo = criar_grupo_via_api(
+        usuario, nome="Avanco do resumo pessoal",
+        quantidade_participantes=2, quantidade_ciclos=2,
+    )
+    associar_usuario_ao_grupo(outro_usuario, grupo["id"])
+    _ativar_grupo_com_ordem(grupo["id"], {usuario.id: 1, outro_usuario.id: 2})
+    db = SessionLocal()
+    try:
+        contemplado = db.scalar(select(Participante).where(
+            Participante.grupo_id == grupo["id"],
+            Participante.usuario_id == usuario.id,
+        ))
+        db.add(Ciclo(
+            grupo_id=grupo["id"], numero=1,
+            contemplado_id=contemplado.id, status="CONCLUIDO",
+        ))
+        db.commit()
+    finally:
+        db.close()
+    try:
+        resposta_gestor = client.get(
+            "/groups?categoria=acompanhamento",
+            headers=cabecalho_autorizacao(usuario),
+        )
+        resposta_participante = client.get(
+            "/groups?categoria=acompanhamento",
+            headers=cabecalho_autorizacao(outro_usuario),
+        )
+        gestor = next(item for item in resposta_gestor.json() if item["id"] == grupo["id"])
+        participante = next(item for item in resposta_participante.json() if item["id"] == grupo["id"])
+        assert (gestor["ciclo_atual"], gestor["situacao_recebimento"]) == (2, "CONCLUIDO")
+        assert (participante["ciclo_atual"], participante["situacao_recebimento"]) == (2, "ATUAL")
+    finally:
+        _remover_ciclos(grupo["id"])
+
+
+def test_data_vencida_e_ciclo_aberto_nao_concluem_recebimento(usuario):
+    grupo = criar_grupo_via_api(
+        usuario, nome="Ciclo vencido ainda atual",
+        quantidade_participantes=2, quantidade_ciclos=2,
+    )
+    db = SessionLocal()
+    try:
+        db.get(Grupo, grupo["id"]).data_inicio = datetime.combine(
+            date.today() - timedelta(days=60), datetime.min.time()
+        )
+        db.commit()
+    finally:
+        db.close()
+    _ativar_grupo_com_ordem(grupo["id"], {usuario.id: 1})
+    db = SessionLocal()
+    try:
+        contemplado = db.scalar(select(Participante).where(
+            Participante.grupo_id == grupo["id"],
+            Participante.usuario_id == usuario.id,
+        ))
+        db.add(Ciclo(
+            grupo_id=grupo["id"], numero=1,
+            contemplado_id=contemplado.id, status="ABERTO",
+        ))
+        db.commit()
+    finally:
+        db.close()
+    try:
+        response = client.get(
+            "/groups?categoria=acompanhamento",
+            headers=cabecalho_autorizacao(usuario),
+        )
+        item = next(item for item in response.json() if item["id"] == grupo["id"])
+        assert item["data_prevista_recebimento"] < date.today().isoformat()
+        assert item["ciclo_atual"] == 1
+        assert item["situacao_recebimento"] == "ATUAL"
+    finally:
+        _remover_ciclos(grupo["id"])
+
+
+def test_listagem_nao_cria_ciclos_nem_altera_ordem(usuario):
+    grupo = criar_grupo_via_api(
+        usuario, nome="Consulta sem efeitos",
+        quantidade_participantes=2, quantidade_ciclos=2,
+    )
+    _ativar_grupo_com_ordem(grupo["id"], {usuario.id: 1})
+
+    assert client.get(
+        "/groups?categoria=acompanhamento",
+        headers=cabecalho_autorizacao(usuario),
+    ).status_code == 200
+
+    db = SessionLocal()
+    try:
+        assert db.scalar(select(func.count(Ciclo.id)).where(
+            Ciclo.grupo_id == grupo["id"]
+        )) == 0
+        assert db.scalar(select(Participante.ordem_sorteio).where(
+            Participante.grupo_id == grupo["id"],
+            Participante.usuario_id == usuario.id,
+        )) == 1
+    finally:
+        db.close()
+
+
+def test_quantidade_de_selects_da_listagem_nao_cresce_com_grupos(usuario):
+    primeiro = criar_grupo_via_api(
+        usuario, nome="Desempenho resumo 1",
+        quantidade_participantes=2, quantidade_ciclos=2,
+    )
+    _ativar_grupo_com_ordem(primeiro["id"], {usuario.id: 1})
+    contagem = 0
+
+    def contar_selects(_conn, _cursor, statement, _parameters, _context, _many):
+        nonlocal contagem
+        if statement.lstrip().upper().startswith("SELECT"):
+            contagem += 1
+
+    event.listen(engine, "before_cursor_execute", contar_selects)
+    try:
+        client.get(
+            "/groups?categoria=acompanhamento",
+            headers=cabecalho_autorizacao(usuario),
+        )
+        uma_listagem = contagem
+        for indice in range(2, 5):
+            grupo = criar_grupo_via_api(
+                usuario, nome=f"Desempenho resumo {indice}",
+                quantidade_participantes=2, quantidade_ciclos=2,
+            )
+            _ativar_grupo_com_ordem(grupo["id"], {usuario.id: 1})
+        contagem = 0
+        client.get(
+            "/groups?categoria=acompanhamento",
+            headers=cabecalho_autorizacao(usuario),
+        )
+        varios_grupos = contagem
+    finally:
+        event.remove(engine, "before_cursor_execute", contar_selects)
+
+    assert varios_grupos == uma_listagem
+    assert varios_grupos == 5
+
+
+def _grupo_ativo_duas_pessoas(usuario, outro_usuario, nome: str, data_inicio: date):
+    grupo = criar_grupo_via_api(
+        usuario,
+        nome=nome,
+        quantidade_participantes=2,
+        quantidade_ciclos=2,
+        data_inicio=data_inicio.isoformat(),
+    )
+    associar_usuario_ao_grupo(outro_usuario, grupo["id"])
+    _ativar_grupo_com_ordem(grupo["id"], {usuario.id: 1, outro_usuario.id: 2})
+    return grupo
+
+
+def _criar_pagamento_teste(
+    grupo_id: int,
+    gestor_id: int,
+    pagador_usuario_id: int,
+    status_pagamento: str,
+) -> None:
+    db = SessionLocal()
+    try:
+        gestor = db.scalar(select(Participante).where(
+            Participante.grupo_id == grupo_id,
+            Participante.usuario_id == gestor_id,
+        ))
+        pagador = db.scalar(select(Participante).where(
+            Participante.grupo_id == grupo_id,
+            Participante.usuario_id == pagador_usuario_id,
+        ))
+        ciclo = Ciclo(
+            grupo_id=grupo_id,
+            numero=1,
+            contemplado_id=gestor.id,
+            status="ABERTO",
+        )
+        db.add(ciclo)
+        db.flush()
+        db.add(Pagamento(
+            ciclo_id=ciclo.id,
+            pagador_id=pagador.id,
+            recebedor_id=gestor.id,
+            valor=Decimal("200.00"),
+            status=status_pagamento,
+            data_pagamento=datetime.utcnow(),
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize(
+    ("status_persistido", "situacao_esperada"),
+    [
+        (None, "PENDENTE"),
+        ("AGUARDANDO_CONFIRMACAO", "AGUARDANDO_CONFIRMACAO"),
+        ("CONFIRMADO", "CONFIRMADO"),
+        ("REJEITADO", "REJEITADO"),
+    ],
+)
+def test_resumo_obrigacao_preserva_estados_financeiros(
+    usuario,
+    outro_usuario,
+    status_persistido,
+    situacao_esperada,
+):
+    inicio = date.today() + timedelta(days=30)
+    grupo = _grupo_ativo_duas_pessoas(
+        usuario, outro_usuario, f"Obrigacao {situacao_esperada}", inicio
+    )
+    if status_persistido is not None:
+        _criar_pagamento_teste(
+            grupo["id"], usuario.id, outro_usuario.id, status_persistido
+        )
+    try:
+        response = client.get(
+            "/groups?categoria=acompanhamento",
+            headers=cabecalho_autorizacao(outro_usuario),
+        )
+        item = next(item for item in response.json() if item["id"] == grupo["id"])
+        assert item["valor_obrigacao_atual"] == "200.00"
+        assert item["prazo_obrigacao_atual"] == (
+            inicio - timedelta(days=5)
+        ).isoformat()
+        assert item["situacao_obrigacao_atual"] == situacao_esperada
+        assert item["status_registro_obrigacao_atual"] == status_persistido
+    finally:
+        _remover_ciclos(grupo["id"])
+
+
+@pytest.mark.parametrize(
+    ("status_persistido", "situacao_esperada"),
+    [
+        (None, "ATRASADO"),
+        ("AGUARDANDO_CONFIRMACAO", "ATRASADO"),
+        ("CONFIRMADO", "CONFIRMADO"),
+        ("REJEITADO", "REJEITADO"),
+    ],
+)
+def test_resumo_obrigacao_preserva_precedencia_na_data_vencida(
+    usuario,
+    outro_usuario,
+    status_persistido,
+    situacao_esperada,
+):
+    grupo = _grupo_ativo_duas_pessoas(
+        usuario, outro_usuario, f"Obrigacao vencida {situacao_esperada}",
+        date.today() + timedelta(days=30),
+    )
+    db = SessionLocal()
+    try:
+        db.get(Grupo, grupo["id"]).data_inicio = datetime.combine(
+            date.today(), datetime.min.time()
+        )
+        db.commit()
+    finally:
+        db.close()
+    if status_persistido is not None:
+        _criar_pagamento_teste(
+            grupo["id"], usuario.id, outro_usuario.id, status_persistido
+        )
+    try:
+        response = client.get(
+            "/groups?categoria=acompanhamento",
+            headers=cabecalho_autorizacao(outro_usuario),
+        )
+        item = next(item for item in response.json() if item["id"] == grupo["id"])
+        assert item["situacao_obrigacao_atual"] == situacao_esperada
+        assert item["status_registro_obrigacao_atual"] == status_persistido
+    finally:
+        _remover_ciclos(grupo["id"])
+
+
+def test_prazo_vencido_antes_da_data_do_ciclo_permanece_pendente(
+    usuario, outro_usuario,
+):
+    inicio = date.today() + timedelta(days=2)
+    grupo = _grupo_ativo_duas_pessoas(
+        usuario, outro_usuario, "Prazo vencido sem atraso", inicio
+    )
+
+    response = client.get(
+        "/groups?categoria=acompanhamento",
+        headers=cabecalho_autorizacao(outro_usuario),
+    )
+
+    item = next(item for item in response.json() if item["id"] == grupo["id"])
+    assert item["prazo_obrigacao_atual"] < date.today().isoformat()
+    assert item["situacao_obrigacao_atual"] == "PENDENTE"
+    assert item["status_registro_obrigacao_atual"] is None
+
+
+def test_contemplado_atual_nao_possui_obrigacao_propria(usuario, outro_usuario):
+    grupo = _grupo_ativo_duas_pessoas(
+        usuario, outro_usuario, "Contemplado sem obrigacao",
+        date.today() + timedelta(days=30),
+    )
+
+    response = client.get(
+        "/groups?categoria=acompanhamento",
+        headers=cabecalho_autorizacao(usuario),
+    )
+
+    item = next(item for item in response.json() if item["id"] == grupo["id"])
+    assert item["situacao_recebimento"] == "ATUAL"
+    assert item["valor_obrigacao_atual"] is None
+    assert item["prazo_obrigacao_atual"] is None
+    assert item["situacao_obrigacao_atual"] is None
+    assert item["status_registro_obrigacao_atual"] is None
+
+
+@pytest.mark.parametrize(
+    ("participantes", "compensacao", "valores_esperados", "total"),
+    [
+        (6, Decimal("14.70"), [Decimal("202.94")] * 5, Decimal("1014.70")),
+        (
+            10,
+            Decimal("44.38"),
+            [Decimal("204.94")] + [Decimal("204.93")] * 8,
+            Decimal("1844.38"),
+        ),
+    ],
+)
+def test_us053_valores_oficiais_do_ultimo_ciclo(
+    participantes, compensacao, valores_esperados, total,
+):
+    calculada, valores = valores_ultimo_ciclo(
+        Decimal("200.00"), participantes,
+        list(range(101, 101 + participantes - 1)),
+    )
+
+    assert calculada == compensacao
+    assert list(valores.values()) == valores_esperados
+    assert sum(valores.values()) == total
+
+
+@pytest.mark.parametrize("modelo", ["MODELO_B", "SEM_COMPENSACAO"])
+def test_resumo_usa_valor_individual_oficial_no_ultimo_ciclo(
+    usuario, outro_usuario, modelo,
+):
+    grupo = _grupo_ativo_duas_pessoas(
+        usuario, outro_usuario, f"Ultimo ciclo {modelo}",
+        date.today() + timedelta(days=30),
+    )
+    db = SessionLocal()
+    try:
+        grupo_db = db.get(Grupo, grupo["id"])
+        grupo_db.compensacao_modelo = modelo
+        gestor = db.scalar(select(Participante).where(
+            Participante.grupo_id == grupo["id"],
+            Participante.usuario_id == usuario.id,
+        ))
+        db.add(Ciclo(
+            grupo_id=grupo["id"], numero=1,
+            contemplado_id=gestor.id, status="CONCLUIDO",
+        ))
+        db.commit()
+        gestor_id = gestor.id
+    finally:
+        db.close()
+    try:
+        response = client.get(
+            "/groups?categoria=acompanhamento",
+            headers=cabecalho_autorizacao(usuario),
+        )
+        item = next(item for item in response.json() if item["id"] == grupo["id"])
+        if modelo == "MODELO_B":
+            _, valores = valores_ultimo_ciclo(
+                Decimal("200.00"), 2, [gestor_id]
+            )
+            esperado = f"{valores[gestor_id]:.2f}"
+        else:
+            esperado = "200.00"
+        assert item["ciclo_atual"] == 2
+        assert item["situacao_recebimento"] == "CONCLUIDO"
+        assert item["valor_obrigacao_atual"] == esperado
+    finally:
+        _remover_ciclos(grupo["id"])
+
+
+def test_listagem_sem_grupos_ativos_mantem_duas_consultas(usuario):
+    criar_grupo_via_api(usuario, nome="Somente grupo em formacao")
+    contagem = 0
+
+    def contar_selects(_conn, _cursor, statement, _parameters, _context, _many):
+        nonlocal contagem
+        if statement.lstrip().upper().startswith("SELECT"):
+            contagem += 1
+
+    event.listen(engine, "before_cursor_execute", contar_selects)
+    try:
+        response = client.get(
+            "/groups?categoria=acompanhamento",
+            headers=cabecalho_autorizacao(usuario),
+        )
+    finally:
+        event.remove(engine, "before_cursor_execute", contar_selects)
+
+    assert response.status_code == 200
+    assert contagem == 2
+
+
+def test_resumo_e_endpoint_de_pagamentos_sao_consistentes(
+    usuario, outro_usuario,
+):
+    grupo = _grupo_ativo_duas_pessoas(
+        usuario, outro_usuario, "Contratos financeiros consistentes",
+        date.today() + timedelta(days=30),
+    )
+    _criar_pagamento_teste(
+        grupo["id"], usuario.id, outro_usuario.id,
+        "AGUARDANDO_CONFIRMACAO",
+    )
+    try:
+        listagem = client.get(
+            "/groups?categoria=acompanhamento",
+            headers=cabecalho_autorizacao(outro_usuario),
+        ).json()
+        obrigacoes = client.get(
+            f"/groups/{grupo['id']}/cycles/1/payments",
+            headers=cabecalho_autorizacao(outro_usuario),
+        ).json()
+        resumo = next(item for item in listagem if item["id"] == grupo["id"])
+        obrigacao = next(
+            item for item in obrigacoes
+            if item["pagador_usuario_id"] == outro_usuario.id
+        )
+
+        assert resumo["valor_obrigacao_atual"] == obrigacao["valor"]
+        assert resumo["prazo_obrigacao_atual"] == obrigacao["prazo_pagamento"]
+        assert resumo["situacao_obrigacao_atual"] == obrigacao["situacao"]
+        assert resumo["status_registro_obrigacao_atual"] == obrigacao["status_registro"]
+    finally:
+        _remover_ciclos(grupo["id"])

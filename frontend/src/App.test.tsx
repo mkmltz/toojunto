@@ -9,6 +9,23 @@ function resposta(corpo: unknown, status = 200): Response {
   return { ok: status >= 200 && status < 300, status, json: vi.fn().mockResolvedValue(corpo) } as unknown as Response;
 }
 
+const previsaoCompensacao = {
+  valor_cota: "200.00", quantidade_participantes: 10, quantidade_ciclos: 10, compensacao_modelo: "MODELO_B",
+  compensacao_taxa_anual: "0.060000", compensacao_total: "55.48", valor_cota_ultimo_ciclo: "206.16",
+  valor_previsto_pagador_ultimo_ciclo: "206.16", valor_premio: "2000.00",
+  total_previsto_ultimo_contemplado: "2055.48", total_efetivamente_transferido_ultimo_ciclo: "1855.48",
+  compensacao_somente_ultimo_ciclo: true,
+};
+
+function mockarComPrevisao(...respostas: Response[]) {
+  let indice = 0;
+  vi.mocked(fetch).mockReset();
+  vi.mocked(fetch).mockImplementation(async (input) => {
+    if (String(input).endsWith("/groups/compensation-preview")) return resposta(previsaoCompensacao);
+    return respostas[indice++];
+  });
+}
+
 function grupo(sobrescritas: Partial<GrupoDetalhe & GrupoLista> = {}): GrupoDetalhe & GrupoLista {
   return { id: 1, nome: "Grupo dos Amigos", gestor_id: 1, gestor_nome: "Ana Souza", valor_cota: "200.00", valor_premio: "2000.00", quantidade_participantes: 10, quantidade_ciclos: 10, data_inicio: "2026-10-01", status: "RASCUNHO", created_at: "2026-09-16T12:00:00", papel: "GESTOR", vagas_disponiveis: 8, formacao: { quantidade_atual: 2, limite: 10, vagas_disponiveis: 8, participantes: [{ nome: "Ana Souza", papel: "GESTOR" }, { nome: "Bruno Lima", papel: "PARTICIPANTE" }] }, ...sobrescritas };
 }
@@ -25,7 +42,7 @@ function progressoSorteado() {
 
 function grupoEditavel(sobrescritas: Partial<GrupoDetalhe & GrupoLista> = {}): GrupoDetalhe & GrupoLista {
   return grupo({
-    data_inicio: "2026-11-01",
+    data_inicio: "2027-01-10",
     vagas_disponiveis: 9,
     formacao: { quantidade_atual: 1, limite: 10, vagas_disponiveis: 9, participantes: [{ nome: "Ana Souza", papel: "GESTOR" }] },
     ...sobrescritas,
@@ -60,7 +77,7 @@ function preencherFormulario(nome = "Grupo Atualizado", valor = "250.00", partic
   fireEvent.change(screen.getByLabelText("Nome do grupo *"), { target: { value: nome } });
   fireEvent.change(screen.getByLabelText("Valor por ciclo (R$) *"), { target: { value: valor } });
   fireEvent.change(screen.getByLabelText("Quantidade de participantes *"), { target: { value: participantes } });
-  fireEvent.change(screen.getByLabelText("Data de início *"), { target: { value: "2026-11-01" } });
+  fireEvent.change(screen.getByLabelText("Data de início *"), { target: { value: "2027-01-10" } });
 }
 
 describe("US-003.1 e US-004", () => {
@@ -70,7 +87,7 @@ describe("US-003.1 e US-004", () => {
   it("não mostra navegação autenticada no login nem no cadastro", async () => {
     render(<App />);
     await screen.findByRole("heading", { name: "Bem-vindo ao TooJunto" });
-    expect(screen.getByText("TooJunto MVP 0.4")).toBeInTheDocument();
+    expect(screen.getByText("TooJunto MVP 0.9")).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Navegação autenticada" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Criar minha conta" }));
@@ -141,6 +158,31 @@ describe("US-003.1 e US-004", () => {
     expect(await screen.findByRole("heading", { name: "Histórico" })).toBeInTheDocument();
     await waitFor(() => expect(
       vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/groups?categoria=historico")),
+    ).toHaveLength(2));
+  });
+
+  it("preserva o filtro ao abrir Ver Grupo, retornar e atualizar a listagem", async () => {
+    const formando = grupo({ nome: "Grupo filtrado", status: "RASCUNHO", vagas_disponiveis: 2 });
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/auth/me")) return resposta(usuario);
+      if (url.endsWith("/notifications/unread-count")) return resposta({ count: 0 });
+      if (url.endsWith("/groups?categoria=acompanhamento")) return resposta([formando]);
+      if (url.endsWith("/groups/1")) return resposta(formando);
+      return resposta({}, 404);
+    });
+    localStorage.setItem("toojunto_access_token", "token-valido");
+    render(<App />);
+
+    await screen.findByText("Grupo filtrado");
+    fireEvent.click(screen.getByRole("button", { name: "Em formação: 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ver grupo" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Voltar para Meus Grupos/ }));
+
+    expect(await screen.findByRole("button", { name: "Em formação: 1" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Grupo filtrado")).toBeInTheDocument();
+    await waitFor(() => expect(
+      vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/groups?categoria=acompanhamento")),
     ).toHaveLength(2));
   });
 
@@ -222,12 +264,12 @@ describe("US-003.1 e US-004", () => {
     preencherFormulario();
     expect(screen.getByLabelText("Quantidade de ciclos")).toHaveValue(8);
     expect(screen.getByText("R$ 2.000,00")).toBeInTheDocument();
-    const atualizado = { ...grupoEditavel(), nome: "Grupo Atualizado", valor_cota: "250.00", valor_premio: "2000.00", quantidade_participantes: 8, quantidade_ciclos: 8, data_inicio: "2026-11-01", formacao: { ...grupoEditavel().formacao, limite: 8, vagas_disponiveis: 7 } };
-    vi.mocked(fetch).mockResolvedValueOnce(resposta(atualizado)).mockResolvedValueOnce(resposta(atualizado));
+    const atualizado = { ...grupoEditavel(), nome: "Grupo Atualizado", valor_cota: "250.00", valor_premio: "2000.00", quantidade_participantes: 8, quantidade_ciclos: 8, data_inicio: "2027-01-10", formacao: { ...grupoEditavel().formacao, limite: 8, vagas_disponiveis: 7 } };
+    mockarComPrevisao(resposta(atualizado), resposta(atualizado));
     fireEvent.click(screen.getByRole("button", { name: "Salvar alterações" }));
     expect(await screen.findByText("Grupo atualizado com sucesso.")).toBeInTheDocument();
     expect(screen.getByText("1 de 8 pessoas")).toBeInTheDocument();
-    const payload = { nome: "Grupo Atualizado", valor_cota: "250.00", quantidade_participantes: 8, data_inicio: "2026-11-01" };
+    const payload = { nome: "Grupo Atualizado", valor_cota: "250.00", quantidade_participantes: 8, data_inicio: "2027-01-10" };
     expect(fetch).toHaveBeenCalledWith("http://127.0.0.1:8000/groups/1", expect.objectContaining({ method: "PATCH", body: JSON.stringify(payload) }));
     expect(payload).not.toHaveProperty("quantidade_ciclos");
     expect(payload).not.toHaveProperty("valor_premio");
@@ -271,7 +313,7 @@ describe("US-003.1 e US-004", () => {
   ])("trata erro %s na edição", async (status, mensagem) => {
     await abrirDetalhes(grupoEditavel());
     fireEvent.click(screen.getByRole("button", { name: "Editar grupo" }));
-    vi.mocked(fetch).mockResolvedValueOnce(resposta({ detail: status === 500 ? "Falha interna" : "erro" }, status));
+    mockarComPrevisao(resposta({ detail: status === 500 ? "Falha interna" : "erro" }, status));
     fireEvent.click(screen.getByRole("button", { name: "Salvar alterações" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(mensagem);
   });
@@ -279,7 +321,7 @@ describe("US-003.1 e US-004", () => {
   it("trata 409 e recarrega o grupo", async () => {
     await abrirDetalhes(grupoEditavel());
     fireEvent.click(screen.getByRole("button", { name: "Editar grupo" }));
-    vi.mocked(fetch).mockResolvedValueOnce(resposta({ detail: "conflito" }, 409)).mockResolvedValueOnce(resposta(grupo({ status: "CANCELADO" })));
+    mockarComPrevisao(resposta({ detail: "conflito" }, 409), resposta(grupo({ status: "CANCELADO" })));
     fireEvent.click(screen.getByRole("button", { name: "Salvar alterações" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("não pode mais ser alterado");
   });
@@ -305,10 +347,10 @@ describe("US-003.1 e US-004", () => {
     fireEvent.click(screen.getByRole("button", { name: "Criar novo grupo" }));
     expect(screen.getAllByRole("navigation", { name: "Navegação autenticada" })).toHaveLength(1);
     preencherFormulario("Grupo Novo", "200.00", "5");
-    vi.mocked(fetch).mockResolvedValueOnce(resposta(grupo({ nome: "Grupo Novo", quantidade_participantes: 5, quantidade_ciclos: 5 }), 201));
+    mockarComPrevisao(resposta(grupo({ nome: "Grupo Novo", quantidade_participantes: 5, quantidade_ciclos: 5 }), 201));
     fireEvent.click(screen.getByRole("button", { name: "Criar grupo" }));
     expect(await screen.findByText("Grupo criado com sucesso.")).toBeInTheDocument();
-    const payload = { nome: "Grupo Novo", valor_cota: "200.00", quantidade_participantes: 5, quantidade_ciclos: 5, data_inicio: "2026-11-01" };
+    const payload = { nome: "Grupo Novo", valor_cota: "200.00", quantidade_participantes: 5, quantidade_ciclos: 5, data_inicio: "2027-01-10" };
     const chamadas = vi.mocked(fetch).mock.calls;
     const ultimaChamada = chamadas[chamadas.length - 1];
     expect(ultimaChamada[0]).toBe("http://127.0.0.1:8000/groups");
@@ -323,7 +365,7 @@ describe("US-003.1 e US-004", () => {
     preencherFormulario("Grupo Limite", "200.00", "12");
     expect(screen.getByLabelText("Quantidade de participantes *")).toHaveAttribute("max", "12");
     expect(screen.getByLabelText("Quantidade de ciclos")).toHaveValue(12);
-    vi.mocked(fetch).mockResolvedValueOnce(resposta(grupo({ nome: "Grupo Limite", quantidade_participantes: 12, quantidade_ciclos: 12 }), 201));
+    mockarComPrevisao(resposta(grupo({ nome: "Grupo Limite", quantidade_participantes: 12, quantidade_ciclos: 12 }), 201));
 
     fireEvent.click(screen.getByRole("button", { name: "Criar grupo" }));
 
@@ -366,7 +408,7 @@ describe("US-003.1 e US-004", () => {
     await autenticar();
     fireEvent.click(screen.getByRole("button", { name: "Criar novo grupo" }));
     preencherFormulario("Grupo Data", "180.00", "4");
-    vi.mocked(fetch).mockResolvedValueOnce(resposta({ detail: [{ loc: ["body", "data_inicio"], msg: "Value error, A data de início do grupo não pode ser menor que a data de hoje.", type: "value_error" }] }, 422));
+    mockarComPrevisao(resposta({ detail: [{ loc: ["body", "data_inicio"], msg: "Value error, A data de início do grupo não pode ser menor que a data de hoje.", type: "value_error" }] }, 422));
 
     fireEvent.click(screen.getByRole("button", { name: "Criar grupo" }));
 
@@ -381,7 +423,7 @@ describe("US-003.1 e US-004", () => {
     fireEvent.click(screen.getByRole("button", { name: "Criar novo grupo" }));
     preencherFormulario("Amigos", "200.00", "5");
     const mensagem = 'Você já possui um grupo ativo chamado "Amigos". Escolha outro nome para o novo grupo.';
-    vi.mocked(fetch).mockResolvedValueOnce(resposta({ detail: mensagem }, 409));
+    mockarComPrevisao(resposta({ detail: mensagem }, 409));
 
     fireEvent.click(screen.getByRole("button", { name: "Criar grupo" }));
 
@@ -395,7 +437,7 @@ describe("US-003.1 e US-004", () => {
     fireEvent.click(screen.getByRole("button", { name: "Editar grupo" }));
     fireEvent.change(screen.getByLabelText("Nome do grupo *"), { target: { value: "Amigos" } });
     const mensagem = 'Você já possui um grupo ativo chamado "Amigos". Escolha outro nome para o novo grupo.';
-    vi.mocked(fetch).mockResolvedValueOnce(resposta({ detail: mensagem }, 409)).mockResolvedValueOnce(resposta(editavel));
+    mockarComPrevisao(resposta({ detail: mensagem }, 409), resposta(editavel));
 
     fireEvent.click(screen.getByRole("button", { name: "Salvar alterações" }));
 
@@ -438,6 +480,8 @@ describe("US-003.1 e US-004", () => {
     fireEvent.change(screen.getByLabelText("Senha"), { target: { value: "senha-segura" } });
     fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
     expect(await screen.findByText("Grupo privado A")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Em formação: 1" }));
+    expect(screen.getByRole("button", { name: "Em formação: 1" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "Minha chave Pix" }));
     await waitFor(() => expect(screen.getByLabelText("Chave Pix")).toHaveValue("pix-privado-a"));
     fireEvent.click(screen.getByRole("button", { name: "Sair" }));
@@ -446,6 +490,7 @@ describe("US-003.1 e US-004", () => {
     fireEvent.change(screen.getByLabelText("Senha"), { target: { value: "senha-segura" } });
     fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
     expect(await screen.findByRole("heading", { name: "Nenhum grupo em acompanhamento" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Todos: 0" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByText("Grupo privado A")).not.toBeInTheDocument();
     expect(screen.queryByText("pix-privado-a")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Minha chave Pix" }));
@@ -471,7 +516,7 @@ describe("US-007", () => {
     expect(within(formacao).getByText("Gestor")).toBeInTheDocument();
     expect(within(formacao).getByText("Bruno Lima")).toBeInTheDocument();
     expect(within(formacao).getByText("Participante")).toBeInTheDocument();
-    expect(within(formacao).getByText("Faltam 8 pessoas para completar o Grupo.")).toBeInTheDocument();
+    expect(within(formacao).getByText("Faltam 8 participantes.")).toBeInTheDocument();
   });
 
   it("trata uma vaga restante no singular", async () => {
@@ -484,7 +529,7 @@ describe("US-007", () => {
       },
     }));
 
-    expect(screen.getByText("Falta 1 pessoa para completar o Grupo.")).toBeInTheDocument();
+    expect(screen.getByText("Falta apenas 1 participante.")).toBeInTheDocument();
   });
 
   it("informa quando o Grupo está completo", async () => {
@@ -497,7 +542,7 @@ describe("US-007", () => {
       },
     }));
 
-    expect(screen.getByText("Grupo completo.")).toBeInTheDocument();
+    expect(screen.getByText("Grupo completo!")).toBeInTheDocument();
   });
 
   it("mantém edição antes do primeiro aceite", async () => {
@@ -718,7 +763,7 @@ describe("US-008", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preparar sorteio" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Preparar sorteio" })).getByRole("button", { name: "Realizar sorteio" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("O sorteio não pôde ser realizado.");
-    expect(screen.getByText("Faltam 8 pessoas para completar o Grupo.")).toBeInTheDocument();
+    expect(screen.getByText("Faltam 8 participantes.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Preparar sorteio" })).not.toBeInTheDocument();
   });
 
@@ -801,7 +846,7 @@ describe("US-009", () => {
 
   it("mostra Em andamento na lista para ambos os papéis", async () => {
     await autenticar([sorteado, grupo({ ...sorteado, id: 2, papel: "PARTICIPANTE" })]);
-    const badges = screen.getAllByText("Em andamento");
+    const badges = within(screen.getByRole("region", { name: "Meus Grupos" })).getAllByText("Em andamento");
     expect(badges).toHaveLength(2);
     badges.forEach((badge) => expect(badge).toHaveClass("drawn"));
     expect(badges.every((badge) => !badge.classList.contains("complete"))).toBe(true);
@@ -844,15 +889,44 @@ describe("US-010", () => {
     expect(screen.queryByRole("heading", { name: "Progresso do grupo" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Calendário dos ciclos" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Ordem de recebimento" })).not.toBeInTheDocument();
-    const regras = screen.getByRole("button", { name: "Regras do grupo" });
+    const resumo = screen.getByRole("button", { name: "Resumo do grupo" });
     const participantes = screen.getByRole("button", { name: "Participantes (2)" });
-    expect(regras).toHaveAttribute("aria-expanded", "false");
+    expect(resumo).toHaveAttribute("aria-expanded", "false");
     expect(participantes).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(regras);
-    expect(regras).toHaveAttribute("aria-expanded", "true");
-    expect(document.getElementById("regras-grupo")).not.toHaveAttribute("hidden");
+    fireEvent.click(resumo);
+    expect(resumo).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById("resumo-grupo")).not.toHaveAttribute("hidden");
+    expect(screen.queryByText("Valor da cota no último ciclo")).not.toBeInTheDocument();
+    expect(screen.queryByText("Valor do prêmio no último ciclo")).not.toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith("http://127.0.0.1:8000/groups/1/cycles", expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer token-valido" }) }));
     expect(screen.queryByRole("button", { name: /avançar ciclo|pagamento/i })).not.toBeInTheDocument();
+  });
+
+  it("integra os dois valores do último ciclo ao quadro inferior do Modelo B", async () => {
+    const modeloB = grupo({
+      status: "ATIVO", papel: "PARTICIPANTE", valor_cota: "200.00",
+      valor_premio: "1200.00", quantidade_participantes: 6,
+      quantidade_ciclos: 6, data_inicio: "2026-11-25",
+      compensacao_modelo: "MODELO_B", valor_cota_ultimo_ciclo: "202.94",
+      total_previsto_ultimo_contemplado: "1214.70",
+    });
+    await autenticar([modeloB]);
+    vi.mocked(fetch).mockResolvedValueOnce(resposta(modeloB)).mockResolvedValueOnce(resposta(progresso)).mockResolvedValueOnce(resposta([]));
+    fireEvent.click(screen.getByRole("button", { name: "Ver grupo" }));
+    await screen.findByRole("region", { name: "Ciclo atual" });
+
+    expect(screen.queryByRole("heading", { name: "Cotas e prêmios do grupo" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Total efetivamente transferido/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/não transfere dinheiro para si mesmo/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Resumo do grupo" }));
+    const resumo = document.getElementById("resumo-grupo")!;
+    expect(resumo).toHaveTextContent("Valor por cicloR$ 200,00");
+    expect(resumo).toHaveTextContent("Valor da cota no último cicloR$ 202,94");
+    expect(resumo).toHaveTextContent("Valor do prêmioR$ 1.200,00");
+    expect(resumo).toHaveTextContent("Valor do prêmio no último cicloR$ 1.214,70");
+    expect(resumo).toHaveTextContent("Participantes6");
+    expect(resumo).toHaveTextContent("Ciclos6");
+    expect(resumo).toHaveTextContent("Data de início25/11/2026");
   });
 
   it("não consulta nem mostra progresso antes do sorteio", async () => {
@@ -935,6 +1009,17 @@ describe("US-011", () => {
     expect(fetch).toHaveBeenCalledWith("http://127.0.0.1:8000/groups/1/cycles/1/payments", expect.objectContaining({ method: "POST", headers: expect.objectContaining({ Authorization: "Bearer token-valido" }) }));
     expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === "http://127.0.0.1:8000/groups/1/cycles/1/payments")).toHaveLength(3);
     expect(screen.getByRole("region", { name: "Ciclo atual" })).toBeInTheDocument();
+  });
+
+  it("respeita os valores individuais retornados pelo Backend no último ciclo", async () => {
+    const area = await abrirComObrigacoes([
+      { ...propria, numero_ciclo: 3, valor: "204.93" },
+      { ...outra, numero_ciclo: 3, valor: "204.94" },
+    ]);
+    const itens = within(area).getAllByRole("listitem");
+
+    expect(itens[0]).toHaveTextContent("R$ 204,93 para Maria");
+    expect(itens[1]).toHaveTextContent("R$ 204,94 para Maria");
   });
 
   it("mostra atraso e não cria obrigação para o contemplado", async () => {
@@ -1347,9 +1432,17 @@ describe("US-006", () => {
     group_name: "Grupo Convidado",
     manager_name: "Carlos Lima",
     quota_value: "150.00",
+    valor_premio: "750.00",
     participant_limit: 5,
+    quantidade_ciclos: 5,
     available_slots: 2,
     start_date: "2026-10-01",
+    compensacao_modelo: "MODELO_B",
+    compensacao_taxa_anual: "0.060000",
+    compensacao_total: "14.50",
+    valor_cota_ultimo_ciclo: "153.63",
+    total_previsto_ultimo_contemplado: "764.50",
+    compensacao_somente_ultimo_ciclo: true,
   };
 
   afterEach(() => {
@@ -1368,14 +1461,14 @@ describe("US-006", () => {
     vi.mocked(fetch).mockResolvedValueOnce(resposta(conviteRecebido));
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "Você foi convidado por Carlos Lima" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Você recebeu um convite!" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "TooJunto" })).toHaveAttribute("src", "/brand/toojunto-logo-header.png");
     expect(screen.getByRole("button", { name: "Entrar para aceitar ou recusar" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Não quero participar" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Agora não" })).not.toBeInTheDocument();
     expect(screen.getByText("Grupo Convidado")).toBeInTheDocument();
     expect(screen.getByText("R$ 150,00")).toBeInTheDocument();
-    expect(screen.getByText("5")).toBeInTheDocument();
+    expect(screen.getByText("5 / 5")).toBeInTheDocument();
     expect(screen.getByText("2")).toBeInTheDocument();
     expect(screen.getByText("01/10/2026")).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith(
