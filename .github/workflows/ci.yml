@@ -7,12 +7,29 @@ on:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: toojunto_ci
+          POSTGRES_USER: toojunto_ci
+          POSTGRES_PASSWORD: toojunto_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U toojunto_ci -d toojunto_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://toojunto_ci:toojunto_ci@127.0.0.1:5432/toojunto_ci
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install -r backend/requirements.txt
+      - run: PYTHONPATH=backend python -m app.init_db
       - run: PYTHONPATH=backend pytest backend/tests -q
 
   frontend:
@@ -24,3 +41,5 @@ jobs:
           node-version: '22'
       - run: cd frontend && npm install
       - run: cd frontend && npm run build
+        env:
+          VITE_API_URL: /api
