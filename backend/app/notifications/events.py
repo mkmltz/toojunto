@@ -9,6 +9,7 @@ from ..email import (
     EmailService,
     ReliableEmailService,
 )
+from ..formatting import format_person_name
 from ..models import Grupo, Notificacao, Participante, Usuario
 from .service import NotificationService
 
@@ -94,7 +95,10 @@ def notificar_convite_aceito(
         recipient=gestor,
         event="CONVITE_ACEITO",
         title="Convite aceito",
-        message=f"{participante.nome} entrou no grupo {grupo.nome}.",
+        message=(
+            f"{format_person_name(participante.nome)} entrou no grupo "
+            f"{grupo.nome}."
+        ),
         reference=f"/groups/{grupo.id}",
         action_label="Ver grupo",
         db=db,
@@ -111,7 +115,10 @@ def notificar_convite_recusado(
         recipient=gestor,
         event="CONVITE_RECUSADO",
         title="Convite recusado",
-        message=f"{convidado.nome} recusou o convite para {grupo.nome}.",
+        message=(
+            f"{format_person_name(convidado.nome)} recusou o convite para "
+            f"{grupo.nome}."
+        ),
         reference=f"/groups/{grupo.id}",
         action_label="Ver grupo",
         db=db,

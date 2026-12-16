@@ -10,7 +10,7 @@ def build_text_content(
     parts = [title, "", message]
     if action_url and action_label:
         parts.extend(["", f"{action_label}: {action_url}"])
-    parts.extend(["", "TooJunto — sua caixinha, organizada e transparente."])
+    parts.extend(["", "toojunto — sua caixinha, organizada e transparente."])
     return "\n".join(parts)
 
 
@@ -52,7 +52,7 @@ def build_html_content(
                  style="background:#ffffff;border-radius:12px;max-width:560px">
             <tr>
               <td style="padding:24px 24px 8px;font-size:14px;font-weight:700;
-                         color:#2563eb">TooJunto</td>
+                         color:#2563eb">toojunto</td>
             </tr>
             <tr>
               <td style="padding:8px 24px;font-size:24px;font-weight:700">
@@ -67,7 +67,7 @@ def build_html_content(
             {action}
             <tr>
               <td style="padding:16px 24px 24px;font-size:12px;color:#667085">
-                TooJunto — sua caixinha, organizada e transparente.
+                toojunto — sua caixinha, organizada e transparente.
               </td>
             </tr>
           </table>

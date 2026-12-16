@@ -90,7 +90,7 @@ class EmailService:
         titulo: str,
         mensagem: str,
         action_path: str | None = None,
-        action_label: str = "Abrir TooJunto",
+        action_label: str = "Abrir toojunto",
     ) -> EmailMessage:
         try:
             recipient = validate_email(

@@ -86,8 +86,8 @@ describe("US-003.1 e US-004", () => {
 
   it("não mostra navegação autenticada no login nem no cadastro", async () => {
     render(<App />);
-    await screen.findByRole("heading", { name: "Bem-vindo ao TooJunto" });
-    expect(screen.getByText("TooJunto MVP 0.9")).toBeInTheDocument();
+    await screen.findByRole("heading", { name: "Bem-vindo ao toojunto" });
+    expect(screen.getByText("toojunto MVP 1.0")).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Navegação autenticada" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Criar minha conta" }));
@@ -222,7 +222,7 @@ describe("US-003.1 e US-004", () => {
   it("abre detalhes por GET e persiste o id selecionado", async () => {
     await abrirDetalhes();
     expect(screen.getAllByRole("navigation", { name: "Navegação autenticada" })).toHaveLength(1);
-    expect(screen.getByRole("img", { name: "TooJunto" })).toHaveAttribute("src", "/brand/toojunto-logo-header.png");
+    expect(screen.getByRole("img", { name: "toojunto" })).toHaveAttribute("src", "/brand/toojunto-logo.svg");
     expect(fetch).toHaveBeenLastCalledWith("http://127.0.0.1:8000/groups/1", expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer token-valido" }) }));
     expect(localStorage.getItem("toojunto_selected_group_id")).toBe("1");
     expect(screen.getByText("Seu papel: Gestor")).toBeInTheDocument();
@@ -330,7 +330,7 @@ describe("US-003.1 e US-004", () => {
     localStorage.setItem("toojunto_access_token", "token-valido");
     vi.mocked(fetch).mockResolvedValueOnce(resposta(usuario)).mockResolvedValueOnce(resposta({ detail: "Credenciais inválidas." }, 401));
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "Bem-vindo ao TooJunto" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Bem-vindo ao toojunto" })).toBeInTheDocument();
     expect(localStorage.getItem("toojunto_access_token")).toBeNull();
   });
 
@@ -448,13 +448,13 @@ describe("US-003.1 e US-004", () => {
   it("preserva login e logout", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(resposta({ access_token: "token-valido", token_type: "bearer" })).mockResolvedValueOnce(resposta(usuario)).mockResolvedValueOnce(resposta([]));
     render(<App />);
-    expect(screen.getByRole("img", { name: "TooJunto" })).toHaveAttribute("src", "/brand/toojunto-logo-header.png");
+    expect(screen.getByRole("img", { name: "toojunto" })).toHaveAttribute("src", "/brand/toojunto-logo.svg");
     fireEvent.change(screen.getByLabelText("E-mail"), { target: { value: "ana@example.com" } });
     fireEvent.change(screen.getByLabelText("Senha"), { target: { value: "senha-segura" } });
     fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
     await screen.findByRole("heading", { name: "Meus Grupos" });
     fireEvent.click(screen.getByRole("button", { name: "Sair" }));
-    expect(await screen.findByRole("heading", { name: "Bem-vindo ao TooJunto" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Bem-vindo ao toojunto" })).toBeInTheDocument();
     expect(localStorage.getItem("toojunto_access_token")).toBeNull();
   });
 
@@ -682,7 +682,7 @@ describe("US-005", () => {
     await abrirDetalhes();
     vi.mocked(fetch).mockResolvedValueOnce(resposta({ detail: "Credenciais inválidas." }, 401));
     fireEvent.click(screen.getByRole("button", { name: "Convidar pessoas" }));
-    expect(await screen.findByRole("heading", { name: "Bem-vindo ao TooJunto" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Bem-vindo ao toojunto" })).toBeInTheDocument();
     expect(localStorage.getItem("toojunto_access_token")).toBeNull();
   });
 });
@@ -944,7 +944,7 @@ describe("US-010", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Ver grupo" }));
 
-    expect(await screen.findByRole("heading", { name: "Bem-vindo ao TooJunto" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Bem-vindo ao toojunto" })).toBeInTheDocument();
     expect(localStorage.getItem("toojunto_access_token")).toBeNull();
     expect(screen.queryByRole("navigation", { name: "Navegação autenticada" })).not.toBeInTheDocument();
   });
@@ -1373,7 +1373,7 @@ describe("US-014A - cadastro", () => {
 
   it("exige telefone e apresenta a regra atual de senha", () => {
     abrirCadastro();
-    expect(screen.getByRole("img", { name: "TooJunto" })).toHaveAttribute("src", "/brand/toojunto-logo-header.png");
+    expect(screen.getByRole("img", { name: "toojunto" })).toHaveAttribute("src", "/brand/toojunto-logo.svg");
 
     expect(screen.getByLabelText("Telefone *")).toBeRequired();
     expect(screen.getByLabelText("Senha *")).toHaveAttribute("minlength", "8");
@@ -1462,7 +1462,7 @@ describe("US-006", () => {
     render(<App />);
 
     expect(await screen.findByRole("heading", { name: "Você recebeu um convite!" })).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "TooJunto" })).toHaveAttribute("src", "/brand/toojunto-logo-header.png");
+    expect(screen.getByRole("img", { name: "toojunto" })).toHaveAttribute("src", "/brand/toojunto-logo.svg");
     expect(screen.getByRole("button", { name: "Entrar para aceitar ou recusar" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Não quero participar" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Agora não" })).not.toBeInTheDocument();
@@ -1501,7 +1501,7 @@ describe("US-006", () => {
     render(<App />);
     await screen.findByText("Grupo Convidado");
     fireEvent.click(screen.getByRole("button", { name: "Entrar para aceitar ou recusar" }));
-    expect(await screen.findByRole("heading", { name: "Bem-vindo ao TooJunto" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Bem-vindo ao toojunto" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/invites/token-recebido");
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith("/accept") || String(url).endsWith("/reject"))).toBe(false);
@@ -1535,7 +1535,7 @@ describe("US-006", () => {
     vi.mocked(fetch).mockResolvedValueOnce(resposta({ id: 9, nome: "Nova Pessoa", email: "nova@example.com", telefone: "(71) 99999-9999" }, 201));
     fireEvent.click(screen.getByRole("button", { name: "Criar conta" }));
 
-    expect(await screen.findByRole("heading", { name: "Bem-vindo ao TooJunto" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Bem-vindo ao toojunto" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Conta criada com sucesso");
     expect(window.location.pathname).toBe("/invites/token-recebido");
   });
@@ -1579,7 +1579,7 @@ describe("US-006", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Aceitar convite" }));
 
-    expect(await screen.findByRole("heading", { name: "Bem-vindo ao TooJunto" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Bem-vindo ao toojunto" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/invites/token-recebido");
     expect(localStorage.getItem("toojunto_access_token")).toBeNull();
   });
@@ -1696,7 +1696,7 @@ describe("US-006", () => {
     render(<App />);
     window.history.replaceState({}, "", "/");
     fireEvent(window, new PopStateEvent("popstate"));
-    expect(await screen.findByRole("heading", { name: "Bem-vindo ao TooJunto" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Bem-vindo ao toojunto" })).toBeInTheDocument();
 
     await act(async () => { resolver(resposta(conviteRecebido)); });
 

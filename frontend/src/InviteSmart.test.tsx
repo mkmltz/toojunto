@@ -5,7 +5,7 @@ import type { ConvitePublico } from "./types/invites";
 
 const conviteComCompensacao: ConvitePublico = {
   group_name: "Grupo de Amigos e Familiares com um nome muito extenso",
-  manager_name: "Gestora com um nome completo bastante extenso",
+  manager_name: "GESTORA COM UM NOME COMPLETO BASTANTE EXTENSO",
   quota_value: "200.00",
   valor_premio: "1600.00",
   participant_limit: 8,
@@ -100,7 +100,7 @@ describe("US-048 — convite inteligente", () => {
     render(<InvitePage convite={conviteComCompensacao} {...props} />);
 
     expect(screen.getByText(conviteComCompensacao.group_name)).toBeInTheDocument();
-    expect(screen.getByText(conviteComCompensacao.manager_name)).toBeInTheDocument();
+    expect(screen.getByText("Gestora Com Um Nome Completo Bastante Extenso")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Como funciona?" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Dúvidas frequentes" })).toBeInTheDocument();
   });

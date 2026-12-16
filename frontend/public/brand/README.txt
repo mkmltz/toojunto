@@ -1,27 +1,19 @@
-TooJunto — Assets oficiais para o MVP 0.1
+toojunto — Assets oficiais para o MVP 1.0
 
 ORIGEM
-Todos os arquivos deste pacote foram derivados exclusivamente das duas imagens
-oficiais fornecidas pelo Product Owner. A marca não foi redesenhada.
+Arquivos copiados sem alterações do kit homologado em /brand-mvp-1.0.
 
-ARQUIVOS
-- toojunto-icon-official-512.png — ícone oficial original.
-- toojunto-logo-official.png — logo oficial original.
-- toojunto-logo.png — logo oficial com apenas o espaço vazio externo removido.
-- toojunto-logo-header.png — versão redimensionada para cabeçalho.
-- favicon.ico — favicon multirresolução.
+ARQUIVOS PUBLICADOS
+- toojunto-logo.svg — logo secundária horizontal usada na interface.
+- favicon.ico — favicon oficial.
 - favicon-16x16.png
 - favicon-32x32.png
 - favicon-48x48.png
-- apple-touch-icon.png — 180x180.
-- icon-192.png
-- icon-512.png
-- site.webmanifest — manifesto básico para navegador/PWA.
-
-SUGESTÃO DE DESTINO
-frontend/public/brand/
-
-O favicon.ico pode ficar em frontend/public/favicon.ico.
+- apple-touch-icon.png — ícone oficial de 192x192.
+- icon-192.png — ícone PWA oficial de 192x192.
+- icon-512.png — ícone PWA oficial de 512x512.
+- site.webmanifest — manifesto PWA da aplicação.
 
 IMPORTANTE
 Não alterar proporções, cores, símbolo ou tipografia da marca.
+O kit original /brand-mvp-1.0 deve permanecer intacto.

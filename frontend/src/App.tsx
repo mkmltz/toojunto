@@ -683,7 +683,7 @@ export default function App() {
     }}><div className="authenticated-area">{content}<AuthenticatedBottomNav ativo={ativo} onAbrirGrupos={abrirMeusGrupos} onCriarGrupo={abrirCriacaoGrupo} onAbrirHistorico={abrirHistorico} onAbrirChavePix={abrirChavePix} /></div></NotificationNavigationProvider>;
   }
 
-  if (carregandoSessao) return <main className="loading-screen">Carregando TooJunto...</main>;
+  if (carregandoSessao) return <main className="loading-screen">Carregando toojunto...</main>;
   if (tela === "convite" && conviteToken) return <InvitePage convite={convitePublico} aceite={aceiteConvite} recusa={recusaConvite} carregando={carregandoConvite} processando={aceitandoConvite} erro={erroConvite} autenticado={Boolean(usuario)} indisponivel={conviteIndisponivel} onEntrar={entrarNoGrupoPeloConvite} onRecusar={recusarParticipacaoPeloConvite} onAgoraNao={abandonarConvite} onTentarNovamente={() => setTentativaConvite((tentativa) => tentativa + 1)} onVerGrupo={verGrupoAceito} />;
   if (usuario && tela === "notificacoes") return areaAutenticada(<NotificationsPage nomeUsuario={usuario.nome} notificacoes={notificacoes} carregando={carregandoNotificacoes} lendoId={lendoNotificacaoId} erro={erroNotificacoes} onVoltar={voltarParaHome} onTentarNovamente={carregarNotificacoes} onSelecionar={selecionarNotificacao} />);
   if (usuario && tela === "pix") return areaAutenticada(<PixPage nomeUsuario={usuario.nome} chavePix={chavePix} carregando={carregandoPix} salvando={salvandoPix} erro={erroPix} sucesso={sucessoPix} onVoltar={voltarParaHome} onTentarNovamente={carregarChavePix} onSalvar={salvarChavePix} />);

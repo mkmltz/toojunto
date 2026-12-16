@@ -2,6 +2,7 @@ import type { GrupoLista } from "../types/groups";
 import { FormationProgress } from "./FormationProgress";
 import { PersonalReceiptSummary } from "./PersonalReceiptSummary";
 import { PersonalPaymentSummary } from "./PersonalPaymentSummary";
+import { formatPersonName } from "../utils/formatPersonName";
 
 const formatarValor = (valor: string) => Number(valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const formatarPapel = (papel: GrupoLista["papel"]) => papel === "GESTOR" ? "Gestor" : "Participante";
@@ -30,7 +31,7 @@ export function GroupList({ grupos, ariaLabel, onAbrirGrupo }: GroupListProps) {
       return <article className="card group-card" key={grupo.id}>
         <div className="group-card-heading"><h2>{grupo.nome}</h2><span className={`badge group-situation ${situacao.classe}`}>{situacao.texto}</span></div>
         <p className="role-label">{formatarPapel(grupo.papel)}</p>
-        <p className="manager-label">Gestor: {grupo.gestor_nome}</p>
+        <p className="manager-label">Gestor: {formatPersonName(grupo.gestor_nome)}</p>
         {grupo.status === "RASCUNHO" && <FormationProgress quantidadeAtual={Math.max(grupo.quantidade_participantes - grupo.vagas_disponiveis, 0)} limite={grupo.quantidade_participantes} vagasDisponiveis={grupo.vagas_disponiveis} mostrarVagasVisuais={false} />}
         <dl><div><dt>Valor por ciclo</dt><dd>{formatarValor(grupo.valor_cota)}</dd></div><div><dt>Valor do prêmio</dt><dd>{formatarValor(grupo.valor_premio)}</dd></div></dl>
         {grupo.status === "ATIVO" && <PersonalReceiptSummary ciclo_atual={grupo.ciclo_atual} quantidade_ciclos={grupo.quantidade_ciclos} data_prevista_recebimento={grupo.data_prevista_recebimento} situacao_recebimento={grupo.situacao_recebimento} />}

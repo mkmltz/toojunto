@@ -21,7 +21,7 @@ def email_settings(**overrides) -> Settings:
         "smtp_username": "smtp-user",
         "smtp_password": "environment-only-password",
         "smtp_from_email": "contato@toojunto.example",
-        "smtp_from_name": "TooJunto",
+        "smtp_from_name": "toojunto",
         "smtp_use_tls": True,
         "smtp_timeout_seconds": 7,
     }
@@ -38,22 +38,24 @@ def test_constroi_mensagem_com_destinatario_assunto_html_texto_e_link():
         titulo="Seu grupo esta completo",
         mensagem="Agora voce pode acompanhar o sorteio.",
         action_path="/groups/42",
-        action_label="Ver grupo",
     )
 
     assert message["To"] == "pessoa@example.com"
-    assert message["From"] == "TooJunto <contato@toojunto.example>"
+    assert message["From"] == "toojunto <contato@toojunto.example>"
     assert message["Subject"] == "Grupo pronto"
     assert message.is_multipart()
     text = message.get_body(preferencelist=("plain",)).get_content()
     html = message.get_body(preferencelist=("html",)).get_content()
     assert "Seu grupo esta completo" in text
     assert "Agora voce pode acompanhar o sorteio." in text
-    assert "Ver grupo: https://app.toojunto.example/groups/42" in text
+    assert "Abrir toojunto: https://app.toojunto.example/groups/42" in text
+    assert "toojunto — sua caixinha, organizada e transparente." in text
     assert "<html" in html
     assert "max-width:560px" in html
     assert 'href="https://app.toojunto.example/groups/42"' in html
-    assert "Ver grupo" in html
+    assert "Abrir toojunto" in html
+    assert ">toojunto</td>" in html
+    assert "toojunto — sua caixinha, organizada e transparente." in html
 
 
 def test_constroi_mensagem_sem_link_opcional():

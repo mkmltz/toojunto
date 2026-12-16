@@ -162,7 +162,7 @@ suiteIntegrada("TASK-045.1 — Frontend × Backend reais", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Chave Pix cadastrada.");
 
     fireEvent.click(screen.getByRole("button", { name: "Sair" }));
-    expect(await screen.findByRole("heading", { name: "Bem-vindo ao TooJunto" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Bem-vindo ao toojunto" })).toBeInTheDocument();
     await waitFor(() => expect(localStorage.getItem("toojunto_access_token")).toBeNull());
   });
 });

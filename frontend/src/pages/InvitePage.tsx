@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { AuthLayout } from "../components/AuthLayout";
 import type { AceiteConvite, ConvitePublico, RecusaConvite } from "../types/invites";
+import { formatPersonName } from "../utils/formatPersonName";
 
 const formatarValor = (valor: string) => Number(valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const formatarTaxa = (taxa: string) => Number(taxa).toLocaleString("pt-BR", { style: "percent", maximumFractionDigits: 2 });
@@ -68,15 +69,15 @@ function DuvidasFrequentes({ comCompensacao }: { comCompensacao: boolean }) {
     <h2 id="invite-faq-title">Dúvidas frequentes</h2>
     <Pergunta pergunta="Preciso pagar quando for minha vez de receber?">Não. Quem recebe não precisa pagar sua própria cota.</Pergunta>
     {comCompensacao && <Pergunta pergunta="Por que o último recebe mais?">Porque recebe uma compensação pela espera, paga pelos demais participantes somente no último ciclo.</Pergunta>}
-    <Pergunta pergunta="O TooJunto guarda meu dinheiro?">Não. O dinheiro é transferido diretamente entre os participantes.</Pergunta>
-    <Pergunta pergunta="E se alguém não pagar?">O ciclo não avança até que todos os pagamentos obrigatórios sejam confirmados. O TooJunto não garante esses pagamentos.</Pergunta>
+    <Pergunta pergunta="O toojunto guarda meu dinheiro?">Não. O dinheiro é transferido diretamente entre os participantes.</Pergunta>
+    <Pergunta pergunta="E se alguém não pagar?">O ciclo não avança até que todos os pagamentos obrigatórios sejam confirmados. O toojunto não garante esses pagamentos.</Pergunta>
     <Pergunta pergunta="Posso escolher minha posição?">Não. O gestor recebe primeiro e as demais posições são sorteadas. A ordem é definitiva.</Pergunta>
   </section>;
 }
 
 export function InvitePage({ convite, aceite, recusa, carregando, processando, erro, autenticado, indisponivel, onEntrar, onRecusar, onAgoraNao, onTentarNovamente, onVerGrupo }: InvitePageProps) {
   if (carregando) return <AuthLayout><p className="card center" role="status">Carregando convite...</p></AuthLayout>;
-  if (aceite) return <AuthLayout><section className="card invite-received center"><span className="badge">Tudo certo</span><h1>Você entrou no Grupo</h1><p>Agora você já pode acompanhar o Grupo no TooJunto.</p><button className="btn btn-primary" type="button" onClick={() => onVerGrupo(aceite.group_id)}>Ver Grupo</button></section></AuthLayout>;
+  if (aceite) return <AuthLayout><section className="card invite-received center"><span className="badge">Tudo certo</span><h1>Você entrou no Grupo</h1><p>Agora você já pode acompanhar o Grupo no toojunto.</p><button className="btn btn-primary" type="button" onClick={() => onVerGrupo(aceite.group_id)}>Ver Grupo</button></section></AuthLayout>;
   if (recusa) return <AuthLayout><section className="card invite-received center"><span className="badge">Decisão registrada</span><h1>Você recusou este convite</h1><p>Você não entrará neste grupo.</p><button className="btn btn-secondary" type="button" onClick={onAgoraNao}>Ir para o início</button></section></AuthLayout>;
   if (indisponivel) return <AuthLayout><section className="card invite-received center"><h1>Convite indisponível</h1><p>Este convite não está mais disponível.</p><button className="btn btn-secondary" type="button" onClick={onAgoraNao}>Ir para o início</button></section></AuthLayout>;
   if (!convite) return <AuthLayout><section className="card invite-received center"><h1>Não foi possível abrir o convite</h1><p className="alert error" role="alert">{erro || "Tente novamente."}</p><button className="btn btn-primary" type="button" onClick={onTentarNovamente}>Tentar novamente</button><button className="btn btn-secondary" type="button" onClick={onAgoraNao}>Ir para o início</button></section></AuthLayout>;
@@ -84,9 +85,9 @@ export function InvitePage({ convite, aceite, recusa, carregando, processando, e
   const temCompensacao = convite.compensacao_modelo === "MODELO_B" && convite.compensacao_somente_ultimo_ciclo;
   return <AuthLayout><div className="smart-invite">
     <section className="card invite-received invite-presentation">
-      <span className="badge">Convite TooJunto</span>
+      <span className="badge">Convite toojunto</span>
       <h1>Você recebeu um convite!</h1>
-      <p><strong className="invite-manager-name">{convite.manager_name}</strong> convidou você para participar do grupo:</p>
+      <p><strong className="invite-manager-name">{formatPersonName(convite.manager_name)}</strong> convidou você para participar do grupo:</p>
       <p className="invite-group-name">{convite.group_name}</p>
     </section>
     <ResumoGrupo convite={convite} />

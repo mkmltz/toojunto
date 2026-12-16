@@ -43,7 +43,12 @@ def contexto_eventos(monkeypatch):
             email=f"event-{uuid4()}@example.com",
             senha_hash="hash-de-teste",
         )
-        for nome in ["Gestor", "Participante A", "Participante B", "Externo"]
+        for nome in [
+            "Gestor",
+            "  joÃo   DOS santos ",
+            "ANA-MARIA D'ÁVILA",
+            "Externo",
+        ]
     ]
     db.add_all(usuarios)
     db.commit()
@@ -141,8 +146,14 @@ def test_convite_aceito_notifica_somente_gestor_com_contexto_e_email(
     assert result[0].usuario_id == gestor.id
     assert result[0].usuario_id not in {participante.id, externo.id}
     assert result[0].referencia_contextual == f"/groups/{group_id}"
+    expected_message = (
+        f"João dos Santos entrou no grupo Grupo eventos "
+    )
+    assert result[0].mensagem.startswith(expected_message)
     assert delivery.calls[0]["notificacao_id"] == result[0].id
     assert delivery.calls[0]["destinatario"] == gestor.email
+    assert delivery.calls[0]["mensagem"] == result[0].mensagem
+    assert participante.nome == "  joÃo   DOS santos "
 
 
 def test_convite_recusado_notifica_gestor_sem_antecipar_fluxo_us025(
@@ -159,7 +170,12 @@ def test_convite_recusado_notifica_gestor_sem_antecipar_fluxo_us025(
     assert notification.usuario_id != externo.id
     assert notification.tipo == "CONVITE_RECUSADO"
     assert notification.referencia_contextual == f"/groups/{group_id}"
+    assert notification.mensagem.startswith(
+        "João dos Santos recusou o convite para Grupo eventos "
+    )
     assert delivery.calls[0]["evento"] == "CONVITE_RECUSADO"
+    assert delivery.calls[0]["mensagem"] == notification.mensagem
+    assert convidado.nome == "  joÃo   DOS santos "
     db.close()
 
 

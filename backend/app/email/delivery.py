@@ -48,7 +48,7 @@ class ReliableEmailService:
         mensagem: str,
         notificacao_id: int | None = None,
         action_path: str | None = None,
-        action_label: str = "Abrir TooJunto",
+        action_label: str = "Abrir toojunto",
     ) -> EntregaEmail:
         tentado_em = _utc_now()
         status = "SUCESSO"

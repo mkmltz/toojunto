@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     smtp_username: str | None = None
     smtp_password: SecretStr | None = None
     smtp_from_email: str | None = None
-    smtp_from_name: str = "TooJunto"
+    smtp_from_name: str = "toojunto"
     smtp_use_tls: bool = True
     smtp_timeout_seconds: float = 10.0
 

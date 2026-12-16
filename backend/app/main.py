@@ -17,7 +17,7 @@ APP_VERSION = "0.9.0"
 
 def create_app(app_settings: Settings = settings) -> FastAPI:
     application = FastAPI(
-        title="TooJunto API",
+        title="toojunto API",
         version=APP_VERSION,
         docs_url=app_settings.docs_url,
         redoc_url=app_settings.redoc_url,
