@@ -168,6 +168,8 @@ class GrupoListaResposta(GrupoComPapelResposta):
     situacao_recebimento: SituacaoCiclo | None = None
     valor_obrigacao_atual: Decimal | None = None
     prazo_obrigacao_atual: date | None = None
+    dias_ate_prazo_obrigacao_atual: int | None = None
+    alerta_prazo_obrigacao_atual: bool | None = None
     situacao_obrigacao_atual: SituacaoObrigacao | None = None
     status_registro_obrigacao_atual: str | None = None
 

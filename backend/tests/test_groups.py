@@ -967,6 +967,8 @@ def test_listagem_retorna_grupo_do_gestor_com_papel_gestor(usuario):
             "situacao_recebimento": None,
             "valor_obrigacao_atual": None,
             "prazo_obrigacao_atual": None,
+                "dias_ate_prazo_obrigacao_atual": None,
+                "alerta_prazo_obrigacao_atual": None,
             "situacao_obrigacao_atual": None,
             "status_registro_obrigacao_atual": None,
         }
@@ -997,6 +999,8 @@ def test_listagem_retorna_grupo_associado_com_papel_participante(
             "situacao_recebimento": None,
             "valor_obrigacao_atual": None,
             "prazo_obrigacao_atual": None,
+                "dias_ate_prazo_obrigacao_atual": None,
+                "alerta_prazo_obrigacao_atual": None,
             "situacao_obrigacao_atual": None,
             "status_registro_obrigacao_atual": None,
         }
@@ -1174,6 +1178,8 @@ def test_listagem_filtra_grupos_por_categoria(
             "ciclo_atual", "data_prevista_recebimento",
             "situacao_recebimento",
             "valor_obrigacao_atual", "prazo_obrigacao_atual",
+                "dias_ate_prazo_obrigacao_atual",
+                "alerta_prazo_obrigacao_atual",
             "situacao_obrigacao_atual",
             "status_registro_obrigacao_atual",
         }
@@ -1625,6 +1631,8 @@ def test_resumo_pessoal_fica_nulo_fora_de_grupo_ativo(usuario, estado):
     assert item["situacao_recebimento"] is None
     assert item["valor_obrigacao_atual"] is None
     assert item["prazo_obrigacao_atual"] is None
+    assert item["dias_ate_prazo_obrigacao_atual"] is None
+    assert item["alerta_prazo_obrigacao_atual"] is None
     assert item["situacao_obrigacao_atual"] is None
     assert item["status_registro_obrigacao_atual"] is None
 
@@ -1906,9 +1914,7 @@ def test_resumo_obrigacao_preserva_estados_financeiros(
         )
         item = next(item for item in response.json() if item["id"] == grupo["id"])
         assert item["valor_obrigacao_atual"] == "200.00"
-        assert item["prazo_obrigacao_atual"] == (
-            inicio - timedelta(days=5)
-        ).isoformat()
+        assert item["prazo_obrigacao_atual"] == inicio.isoformat()
         assert item["situacao_obrigacao_atual"] == situacao_esperada
         assert item["status_registro_obrigacao_atual"] == status_persistido
     finally:
@@ -1919,9 +1925,9 @@ def test_resumo_obrigacao_preserva_estados_financeiros(
     ("status_persistido", "situacao_esperada"),
     [
         (None, "ATRASADO"),
-        ("AGUARDANDO_CONFIRMACAO", "ATRASADO"),
+        ("AGUARDANDO_CONFIRMACAO", "AGUARDANDO_CONFIRMACAO"),
         ("CONFIRMADO", "CONFIRMADO"),
-        ("REJEITADO", "REJEITADO"),
+        ("REJEITADO", "ATRASADO"),
     ],
 )
 def test_resumo_obrigacao_preserva_precedencia_na_data_vencida(
@@ -1937,7 +1943,7 @@ def test_resumo_obrigacao_preserva_precedencia_na_data_vencida(
     db = SessionLocal()
     try:
         db.get(Grupo, grupo["id"]).data_inicio = datetime.combine(
-            date.today(), datetime.min.time()
+            date.today() - timedelta(days=1), datetime.min.time()
         )
         db.commit()
     finally:
@@ -1958,7 +1964,7 @@ def test_resumo_obrigacao_preserva_precedencia_na_data_vencida(
         _remover_ciclos(grupo["id"])
 
 
-def test_prazo_vencido_antes_da_data_do_ciclo_permanece_pendente(
+def test_data_do_ciclo_futura_e_o_proprio_prazo_e_permanece_pendente(
     usuario, outro_usuario,
 ):
     inicio = date.today() + timedelta(days=2)
@@ -1972,7 +1978,7 @@ def test_prazo_vencido_antes_da_data_do_ciclo_permanece_pendente(
     )
 
     item = next(item for item in response.json() if item["id"] == grupo["id"])
-    assert item["prazo_obrigacao_atual"] < date.today().isoformat()
+    assert item["prazo_obrigacao_atual"] == inicio.isoformat()
     assert item["situacao_obrigacao_atual"] == "PENDENTE"
     assert item["status_registro_obrigacao_atual"] is None
 
@@ -2115,7 +2121,92 @@ def test_resumo_e_endpoint_de_pagamentos_sao_consistentes(
 
         assert resumo["valor_obrigacao_atual"] == obrigacao["valor"]
         assert resumo["prazo_obrigacao_atual"] == obrigacao["prazo_pagamento"]
+        assert resumo["dias_ate_prazo_obrigacao_atual"] == obrigacao["dias_ate_prazo"]
+        assert resumo["alerta_prazo_obrigacao_atual"] == obrigacao["alerta_prazo"]
         assert resumo["situacao_obrigacao_atual"] == obrigacao["situacao"]
         assert resumo["status_registro_obrigacao_atual"] == obrigacao["status_registro"]
+    finally:
+        _remover_ciclos(grupo["id"])
+
+
+@pytest.mark.parametrize(
+    ("dias_restantes", "alerta", "situacao"),
+    [
+        (6, False, "PENDENTE"),
+        (5, True, "PENDENTE"),
+        (4, True, "PENDENTE"),
+        (3, True, "PENDENTE"),
+        (2, True, "PENDENTE"),
+        (1, True, "PENDENTE"),
+        (0, True, "PENDENTE"),
+        (-1, False, "ATRASADO"),
+        (-2, False, "ATRASADO"),
+    ],
+)
+def test_resumo_expoe_contagem_e_alerta_calculados_pelo_backend(
+    usuario, outro_usuario, dias_restantes, alerta, situacao,
+):
+    grupo = _grupo_ativo_duas_pessoas(
+        usuario,
+        outro_usuario,
+        f"Prazo do resumo {dias_restantes}",
+        date.today() + timedelta(days=30),
+    )
+    db = SessionLocal()
+    try:
+        db.get(Grupo, grupo["id"]).data_inicio = datetime.combine(
+            date.today() + timedelta(days=dias_restantes),
+            datetime.min.time(),
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    try:
+        listagem = client.get(
+            "/groups?categoria=acompanhamento",
+            headers=cabecalho_autorizacao(outro_usuario),
+        ).json()
+        resumo = next(item for item in listagem if item["id"] == grupo["id"])
+
+        assert resumo["dias_ate_prazo_obrigacao_atual"] == dias_restantes
+        assert resumo["alerta_prazo_obrigacao_atual"] is alerta
+        assert resumo["situacao_obrigacao_atual"] == situacao
+    finally:
+        _remover_ciclos(grupo["id"])
+
+
+@pytest.mark.parametrize(
+    ("status_pagamento", "alerta", "situacao"),
+    [
+        ("AGUARDANDO_CONFIRMACAO", False, "AGUARDANDO_CONFIRMACAO"),
+        ("CONFIRMADO", False, "CONFIRMADO"),
+        ("REJEITADO", True, "REJEITADO"),
+    ],
+)
+def test_alerta_do_resumo_respeita_estado_persistido_do_pagamento(
+    usuario, outro_usuario, status_pagamento, alerta, situacao,
+):
+    grupo = _grupo_ativo_duas_pessoas(
+        usuario,
+        outro_usuario,
+        f"Alerta por status {status_pagamento}",
+        date.today() + timedelta(days=5),
+    )
+    _criar_pagamento_teste(
+        grupo["id"], usuario.id, outro_usuario.id, status_pagamento
+    )
+
+    try:
+        listagem = client.get(
+            "/groups?categoria=acompanhamento",
+            headers=cabecalho_autorizacao(outro_usuario),
+        ).json()
+        resumo = next(item for item in listagem if item["id"] == grupo["id"])
+
+        assert resumo["dias_ate_prazo_obrigacao_atual"] == 5
+        assert resumo["alerta_prazo_obrigacao_atual"] is alerta
+        assert resumo["situacao_obrigacao_atual"] == situacao
+        assert resumo["status_registro_obrigacao_atual"] == status_pagamento
     finally:
         _remover_ciclos(grupo["id"])

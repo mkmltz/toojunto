@@ -10,6 +10,8 @@ const base = {
   situacao_recebimento: "PROXIMO" as const,
   valor_obrigacao_atual: "200.00",
   prazo_obrigacao_atual: "2027-01-02",
+  dias_ate_prazo_obrigacao_atual: 6,
+  alerta_prazo_obrigacao_atual: false,
   situacao_obrigacao_atual: "PENDENTE" as SituacaoObrigacao,
   status_registro_obrigacao_atual: null,
 };
@@ -24,36 +26,35 @@ const grupo = (dados: Partial<GrupoLista> = {}): GrupoLista => ({
 describe("US-053 — próxima obrigação financeira", () => {
   it("exibe a obrigação pendente com valor oficial e data sem fuso", () => {
     render(<PersonalPaymentSummary {...base} />);
-    expect(screen.getByText("Seu próximo pagamento")).toBeInTheDocument();
+    expect(screen.getByText("Pagamento previsto")).toBeInTheDocument();
     expect(screen.getByText((_, e) => e?.textContent === "R$ 200,00")).toBeInTheDocument();
-    expect(screen.getByText("Pagar até 02/01/2027")).toBeInTheDocument();
+    expect(screen.getByText("Data de pagamento: 02/01/2027")).toBeInTheDocument();
   });
 
   it("exibe pagamento aguardando confirmação sem nova cobrança", () => {
     render(<PersonalPaymentSummary {...base} situacao_obrigacao_atual="AGUARDANDO_CONFIRMACAO" status_registro_obrigacao_atual="AGUARDANDO_CONFIRMACAO" />);
-    expect(screen.getByText("Aguardando confirmação")).toBeInTheDocument();
-    expect(screen.getByText("Seu pagamento já foi informado.")).toBeInTheDocument();
-    expect(screen.queryByText("Seu próximo pagamento")).not.toBeInTheDocument();
+    expect(screen.getByText("Pagamento aguardando confirmação")).toBeInTheDocument();
+    expect(screen.queryByText("Pagamento previsto")).not.toBeInTheDocument();
     expect(screen.queryByText(/R\$/)).not.toBeInTheDocument();
   });
 
   it("exibe pagamento confirmado", () => {
     render(<PersonalPaymentSummary {...base} situacao_obrigacao_atual="CONFIRMADO" status_registro_obrigacao_atual="CONFIRMADO" />);
-    expect(screen.getByText("Pagamento do ciclo confirmado!")).toBeInTheDocument();
+    expect(screen.getByText("Pagamento confirmado")).toBeInTheDocument();
     expect(screen.queryByText(/R\$/)).not.toBeInTheDocument();
   });
 
   it("exibe atraso sem registro como cobrança em atenção", () => {
-    render(<PersonalPaymentSummary {...base} situacao_obrigacao_atual="ATRASADO" />);
+    render(<PersonalPaymentSummary {...base} dias_ate_prazo_obrigacao_atual={-2} situacao_obrigacao_atual="ATRASADO" />);
     expect(screen.getByText("Pagamento atrasado")).toBeInTheDocument();
-    expect(screen.getByText("Prazo: 02/01/2027")).toBeInTheDocument();
+    expect(screen.getByText("Data de pagamento: 02/01/2027")).toBeInTheDocument();
+    expect(screen.getByText("2 dias de atraso.")).toBeInTheDocument();
     expect(screen.getByLabelText("Sua obrigação neste ciclo")).toHaveClass("personal-payment-overdue");
   });
 
   it("não cobra novamente atraso com pagamento já informado", () => {
     render(<PersonalPaymentSummary {...base} situacao_obrigacao_atual="ATRASADO" status_registro_obrigacao_atual="AGUARDANDO_CONFIRMACAO" />);
-    expect(screen.getByText("Aguardando confirmação")).toBeInTheDocument();
-    expect(screen.getByText("Seu pagamento já foi informado.")).toBeInTheDocument();
+    expect(screen.getByText("Pagamento aguardando confirmação")).toBeInTheDocument();
     expect(screen.queryByText("Pagamento atrasado")).not.toBeInTheDocument();
     expect(screen.queryByText(/R\$/)).not.toBeInTheDocument();
   });
@@ -61,18 +62,18 @@ describe("US-053 — próxima obrigação financeira", () => {
   it("exibe pagamento rejeitado e mantém Ver Grupo como única ação", () => {
     render(<GroupList grupos={[grupo({ situacao_obrigacao_atual: "REJEITADO", status_registro_obrigacao_atual: "REJEITADO" })]} ariaLabel="Meus Grupos" onAbrirGrupo={() => undefined} />);
     expect(screen.getByText("Pagamento rejeitado")).toBeInTheDocument();
-    expect(screen.getByText("Verifique os detalhes.")).toBeInTheDocument();
+    expect(screen.getByText("Pagamento previsto")).toBeInTheDocument();
     expect(screen.getAllByRole("button")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Ver grupo" })).toBeInTheDocument();
   });
 
   it("identifica contemplado somente com quatro campos explicitamente nulos", () => {
-    render(<PersonalPaymentSummary situacao_recebimento="ATUAL" valor_obrigacao_atual={null} prazo_obrigacao_atual={null} situacao_obrigacao_atual={null} status_registro_obrigacao_atual={null} />);
+    render(<PersonalPaymentSummary situacao_recebimento="ATUAL" valor_obrigacao_atual={null} prazo_obrigacao_atual={null} dias_ate_prazo_obrigacao_atual={null} alerta_prazo_obrigacao_atual={null} situacao_obrigacao_atual={null} status_registro_obrigacao_atual={null} />);
     expect(screen.getByText("Você não precisa pagar neste ciclo.")).toBeInTheDocument();
   });
 
   it.each(["PROXIMO", "CONCLUIDO"] as const)("não interpreta obrigação nula em recebimento %s como contemplação", (situacao) => {
-    render(<PersonalPaymentSummary situacao_recebimento={situacao} valor_obrigacao_atual={null} prazo_obrigacao_atual={null} situacao_obrigacao_atual={null} status_registro_obrigacao_atual={null} />);
+    render(<PersonalPaymentSummary situacao_recebimento={situacao} valor_obrigacao_atual={null} prazo_obrigacao_atual={null} dias_ate_prazo_obrigacao_atual={null} alerta_prazo_obrigacao_atual={null} situacao_obrigacao_atual={null} status_registro_obrigacao_atual={null} />);
     expect(screen.queryByLabelText("Sua obrigação neste ciclo")).not.toBeInTheDocument();
   });
 
@@ -121,9 +122,9 @@ describe("US-053 — próxima obrigação financeira", () => {
 
   it("atualiza ao receber uma listagem recarregada", () => {
     const { rerender } = render(<GroupList grupos={[grupo()]} ariaLabel="Meus Grupos" onAbrirGrupo={() => undefined} />);
-    expect(screen.getByText("Seu próximo pagamento")).toBeInTheDocument();
+    expect(screen.getByText("Pagamento previsto")).toBeInTheDocument();
     rerender(<GroupList grupos={[grupo({ situacao_obrigacao_atual: "CONFIRMADO", status_registro_obrigacao_atual: "CONFIRMADO" })]} ariaLabel="Meus Grupos" onAbrirGrupo={() => undefined} />);
-    expect(screen.getByText("Pagamento do ciclo confirmado!")).toBeInTheDocument();
+    expect(screen.getByText("Pagamento confirmado")).toBeInTheDocument();
   });
 
   it("não realiza requisições adicionais", () => {

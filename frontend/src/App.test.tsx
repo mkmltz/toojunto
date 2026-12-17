@@ -959,11 +959,11 @@ describe("US-011", () => {
   const propria = {
     grupo_id: 1, numero_ciclo: 1, pagador_id: 42, pagador_usuario_id: 1,
     pagador_nome: "Ana Souza", recebedor_id: 8, recebedor_nome: "Maria", chave_pix_recebedor: null, valor: "200.00",
-    data_prevista: "2026-10-10", prazo_pagamento: "2026-10-05",
-    dias_ate_data_prevista: 5, dias_ate_prazo: 0, alerta_prazo: true,
+    data_prevista: "2026-10-10", prazo_pagamento: "2026-10-10",
+    dias_ate_data_prevista: 5, dias_ate_prazo: 5, alerta_prazo: true,
     situacao: "PENDENTE", status_registro: null, declarado_em: null,
   };
-  const outra = { ...propria, pagador_id: 43, pagador_usuario_id: 2, pagador_nome: "Bruno Lima", dias_ate_data_prevista: 2, dias_ate_prazo: -3 };
+  const outra = { ...propria, pagador_id: 43, pagador_usuario_id: 2, pagador_nome: "Bruno Lima", dias_ate_data_prevista: 2, dias_ate_prazo: 2 };
 
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
   beforeEach(() => { localStorage.clear(); vi.stubGlobal("fetch", vi.fn()); });
@@ -983,11 +983,11 @@ describe("US-011", () => {
     expect(itens).toHaveLength(2);
     expect(itens[0]).toHaveTextContent("Ana Souza (você)");
     expect(itens[0]).toHaveTextContent("R$ 200,00 para Maria");
-    expect(itens[0]).toHaveTextContent("Prazo para pagar: 05/10/2026");
-    expect(itens[0]).toHaveTextContent("Faltam 5 dias para o pagamento a Maria.");
+    expect(itens[0]).toHaveTextContent("Data de pagamento: 10/10/2026");
+    expect(itens[0]).toHaveTextContent("Faltam 5 dias para pagamento");
     expect(itens[0]).toHaveClass("payment-alert");
     expect(itens[1]).toHaveTextContent("Bruno Lima");
-    expect(itens[1]).toHaveTextContent("Faltam 2 dias para o pagamento a Maria.");
+    expect(itens[1]).toHaveTextContent("Faltam 2 dias para pagamento");
     expect(within(itens[1]).queryByRole("button", { name: "Informar pagamento" })).not.toBeInTheDocument();
     fireEvent.click(within(itens[0]).getByRole("button", { name: "Informar pagamento" }));
     const dialogo = screen.getByRole("dialog", { name: "Confirmar pagamento" });
@@ -1003,7 +1003,7 @@ describe("US-011", () => {
     const declarada = { ...propria, situacao: "AGUARDANDO_CONFIRMACAO", status_registro: "AGUARDANDO_CONFIRMACAO", declarado_em: "2026-09-22T10:00:00" };
     vi.mocked(fetch).mockResolvedValueOnce(resposta(declarada)).mockResolvedValueOnce(resposta([declarada, outra]));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Confirmar pagamento" })).getByRole("button", { name: "Sim, já paguei" }));
-    await waitFor(() => expect(within(itens[0]).getByText("Aguardando confirmação")).toBeInTheDocument());
+    await waitFor(() => expect(within(itens[0]).getByText("Pagamento aguardando confirmação")).toBeInTheDocument());
     expect(within(itens[0]).queryByRole("button", { name: "Informar pagamento" })).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Confirmar pagamento" })).not.toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith("http://127.0.0.1:8000/groups/1/cycles/1/payments", expect.objectContaining({ method: "POST", headers: expect.objectContaining({ Authorization: "Bearer token-valido" }) }));
@@ -1023,24 +1023,25 @@ describe("US-011", () => {
   });
 
   it("mostra atraso e não cria obrigação para o contemplado", async () => {
-    const atrasada = { ...outra, situacao: "ATRASADO", alerta_prazo: false, dias_ate_data_prevista: -2 };
+    const atrasada = { ...outra, situacao: "ATRASADO", alerta_prazo: false, dias_ate_data_prevista: -2, dias_ate_prazo: -2 };
     await autenticar([grupo({ status: "ATIVO" })]);
     vi.mocked(fetch).mockResolvedValueOnce(resposta(grupo({ status: "ATIVO" }))).mockResolvedValueOnce(resposta({ ...progresso, contemplado_ciclo_atual: "Ana Souza" })).mockResolvedValueOnce(resposta([atrasada]));
     fireEvent.click(screen.getByRole("button", { name: "Ver grupo" }));
     const area = await screen.findByRole("region", { name: "Pagamentos do ciclo atual" });
-    expect(within(area).getByText("Atrasado")).toBeInTheDocument();
-    expect(within(area).getByText("Pagamento a Maria em atraso há 2 dias.")).toBeInTheDocument();
-    expect(within(area).getByRole("listitem")).toHaveClass("payment-atrasado");
+    expect(within(area).getByText("Pagamento atrasado")).toBeInTheDocument();
+    expect(within(area).getByText("Pagamento atrasado")).toBeInTheDocument();
+    expect(within(area).getByText("2 dias de atraso.")).toBeInTheDocument();
+    expect(within(area).getByRole("listitem")).toHaveClass("payment-overdue");
     expect(within(area).queryByRole("button", { name: "Informar pagamento" })).not.toBeInTheDocument();
     expect(within(area).queryByText("Ana Souza (você)")).not.toBeInTheDocument();
   });
 
   it("mostra pendência neutra e mensagem para a data prevista de hoje", async () => {
     const pendente = { ...propria, alerta_prazo: false, dias_ate_data_prevista: 12 };
-    const hoje = { ...outra, situacao: "ATRASADO", alerta_prazo: false, dias_ate_data_prevista: 0 };
+    const hoje = { ...outra, situacao: "PENDENTE", alerta_prazo: true, dias_ate_data_prevista: 0, dias_ate_prazo: 0 };
     const area = await abrirComObrigacoes([pendente, hoje]);
-    expect(within(area).getByText("Pendente")).toBeInTheDocument();
-    expect(within(area).getByText("Pagamento a Maria previsto para hoje.")).toBeInTheDocument();
+    expect(within(area).getByText("Pagamento previsto")).toBeInTheDocument();
+    expect(within(area).getByText("Pagamento deve ser efetuado hoje")).toBeInTheDocument();
     expect(within(area).getAllByRole("listitem")[0]).not.toHaveClass("payment-alert");
   });
 
@@ -1064,7 +1065,7 @@ describe("US-011", () => {
     vi.mocked(fetch).mockResolvedValueOnce(resposta(declarada)).mockResolvedValueOnce(resposta([declarada]));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Confirmar pagamento" })).getByRole("button", { name: "Sim, já paguei" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Confirmar pagamento" })).not.toBeInTheDocument());
-    expect(within(area).getByText("Aguardando confirmação")).toBeInTheDocument();
+    expect(within(area).getByText("Pagamento aguardando confirmação")).toBeInTheDocument();
   });
 
   it("bloqueia envios repetidos durante o POST e fecha após sucesso", async () => {
@@ -1081,7 +1082,7 @@ describe("US-011", () => {
     expect(vi.mocked(fetch).mock.calls.filter(([url, opcoes]) => url === "http://127.0.0.1:8000/groups/1/cycles/1/payments" && (opcoes as RequestInit).method === "POST")).toHaveLength(1);
     await act(async () => { resolver(resposta(declarada)); });
     expect(screen.queryByRole("dialog", { name: "Confirmar pagamento" })).not.toBeInTheDocument();
-    expect(within(area).getByText("Aguardando confirmação")).toBeInTheDocument();
+    expect(within(area).getByText("Pagamento aguardando confirmação")).toBeInTheDocument();
   });
 
   it("mantém o foco na modal e fecha com Escape", async () => {
@@ -1193,8 +1194,8 @@ describe("US-012", () => {
     grupo_id: 1, numero_ciclo: 1, pagador_id: 42, pagador_usuario_id: 2,
     pagamento_id: 77, pode_avaliar: true, pagador_nome: "Bruno Lima",
     recebedor_id: 8, recebedor_nome: "Ana Souza", valor: "200.00",
-    data_prevista: "2026-10-10", prazo_pagamento: "2026-10-05",
-    dias_ate_data_prevista: 5, dias_ate_prazo: 0, alerta_prazo: false,
+    data_prevista: "2026-10-10", prazo_pagamento: "2026-10-10",
+    dias_ate_data_prevista: 5, dias_ate_prazo: 5, alerta_prazo: true,
     situacao: "AGUARDANDO_CONFIRMACAO", status_registro: "AGUARDANDO_CONFIRMACAO", declarado_em: "2026-09-22T10:00:00",
   };
   const caminho = "http://127.0.0.1:8000/groups/1/cycles/1/payments/77";
@@ -1226,7 +1227,7 @@ describe("US-012", () => {
     const confirmado = { ...pagamento, situacao: "CONFIRMADO", status_registro: "CONFIRMADO", pode_avaliar: false };
     vi.mocked(fetch).mockResolvedValueOnce(resposta(confirmado)).mockResolvedValueOnce(resposta(progresso)).mockResolvedValueOnce(resposta([confirmado, semPermissao]));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Confirmar recebimento?" })).getByRole("button", { name: "Sim, recebi" }));
-    await waitFor(() => expect(within(itens[0]).getByText("Confirmado")).toBeInTheDocument());
+    await waitFor(() => expect(within(itens[0]).getByText("Pagamento confirmado")).toBeInTheDocument());
     expect(screen.queryByRole("dialog", { name: "Confirmar recebimento?" })).not.toBeInTheDocument();
     expect(within(itens[0]).queryByRole("button", { name: "Confirmar" })).not.toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith(`${caminho}/confirm`, expect.objectContaining({ method: "POST" }));
@@ -1244,8 +1245,8 @@ describe("US-012", () => {
     const rejeitado = { ...pagamento, situacao: "REJEITADO", status_registro: "REJEITADO", pode_avaliar: false };
     vi.mocked(fetch).mockResolvedValueOnce(resposta(rejeitado)).mockResolvedValueOnce(resposta(progresso)).mockResolvedValueOnce(resposta([rejeitado]));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Rejeitar pagamento?" })).getByRole("button", { name: "Rejeitar pagamento" }));
-    await waitFor(() => expect(within(area).getByText("Rejeitado")).toBeInTheDocument());
-    expect(within(area).getByRole("listitem")).toHaveClass("payment-rejeitado");
+    await waitFor(() => expect(within(area).getByText("Pagamento rejeitado")).toBeInTheDocument());
+    expect(within(area).getByRole("listitem")).toHaveClass("payment-rejected");
     expect(fetch).toHaveBeenCalledWith(`${caminho}/reject`, expect.objectContaining({ method: "POST" }));
   });
 
@@ -1304,12 +1305,12 @@ describe("US-012", () => {
     fireEvent.click(within(screen.getByRole("dialog", { name: "Rejeitar pagamento?" })).getByRole("button", { name: "Rejeitar pagamento" }));
     const dialogo = screen.getByRole("dialog", { name: "Rejeitar pagamento?" });
     expect(await within(dialogo).findByRole("alert")).toHaveTextContent("Não foi possível avaliar o pagamento.");
-    expect(within(area).getByText("Aguardando confirmação")).toBeInTheDocument();
+    expect(within(area).getByText("Pagamento aguardando confirmação")).toBeInTheDocument();
     const rejeitado = { ...pagamento, situacao: "REJEITADO", status_registro: "REJEITADO", pode_avaliar: false };
     vi.mocked(fetch).mockResolvedValueOnce(resposta(rejeitado)).mockResolvedValueOnce(resposta(progresso)).mockResolvedValueOnce(resposta([rejeitado]));
     fireEvent.click(within(dialogo).getByRole("button", { name: "Rejeitar pagamento" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Rejeitar pagamento?" })).not.toBeInTheDocument());
-    expect(await within(area).findByText("Rejeitado")).toBeInTheDocument();
+    expect(await within(area).findByText("Pagamento rejeitado")).toBeInTheDocument();
   });
 
   it("mostra o estado ENCERRADO na lista e ao reabrir o Grupo", async () => {
@@ -1344,12 +1345,12 @@ describe("US-012", () => {
     vi.mocked(fetch).mockResolvedValueOnce(resposta(participante)).mockResolvedValueOnce(resposta({ ...progresso, contemplado_ciclo_atual: "Maria" })).mockResolvedValueOnce(resposta([rejeitado]));
     fireEvent.click(screen.getByRole("button", { name: "Ver grupo" }));
     const area = await screen.findByRole("region", { name: "Pagamentos do ciclo atual" });
-    expect(within(area).getByText("Rejeitado")).toBeInTheDocument();
+    expect(within(area).getByText("Pagamento rejeitado")).toBeInTheDocument();
     fireEvent.click(within(area).getByRole("button", { name: "Informar pagamento" }));
     const novaDeclaracao = { ...rejeitado, situacao: "AGUARDANDO_CONFIRMACAO", status_registro: "AGUARDANDO_CONFIRMACAO" };
     vi.mocked(fetch).mockResolvedValueOnce(resposta(novaDeclaracao)).mockResolvedValueOnce(resposta([novaDeclaracao]));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Confirmar pagamento" })).getByRole("button", { name: "Sim, já paguei" }));
-    expect(await within(area).findByText("Aguardando confirmação")).toBeInTheDocument();
+    expect(await within(area).findByText("Pagamento aguardando confirmação")).toBeInTheDocument();
     expect(within(area).queryByRole("button", { name: "Informar pagamento" })).not.toBeInTheDocument();
   });
 });

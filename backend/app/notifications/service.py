@@ -59,6 +59,7 @@ class NotificationService:
         mensagem: str,
         db: Session,
         referencia_contextual: str | None = None,
+        chave_idempotencia: str | None = None,
     ) -> Notificacao:
         if isinstance(usuario_id, bool) or not isinstance(usuario_id, int):
             raise NotificationValidationError("usuario_id must be an integer")
@@ -85,6 +86,7 @@ class NotificationService:
                 titulo=titulo_normalizado,
                 mensagem=mensagem_normalizada,
                 referencia_contextual=referencia_normalizada,
+                chave_idempotencia=chave_idempotencia,
             )
             db.add(notificacao)
             db.commit()

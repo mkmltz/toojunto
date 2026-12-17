@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     smtp_from_name: str = "toojunto"
     smtp_use_tls: bool = True
     smtp_timeout_seconds: float = 10.0
+    financial_notifications_enabled: bool = True
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

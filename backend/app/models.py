@@ -172,6 +172,9 @@ class Notificacao(Base):
     referencia_contextual: Mapped[str | None] = mapped_column(
         String(255), nullable=True
     )
+    chave_idempotencia: Mapped[str | None] = mapped_column(
+        String(255), nullable=True, unique=True
+    )
     status: Mapped[str] = mapped_column(String(30), default="NAO_LIDA")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     lida_em: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -188,6 +191,9 @@ class EntregaEmail(Base):
     )
     destinatario: Mapped[str] = mapped_column(String(255))
     evento: Mapped[str] = mapped_column(String(80))
+    chave_idempotencia: Mapped[str | None] = mapped_column(
+        String(255), nullable=True, unique=True
+    )
     status: Mapped[str] = mapped_column(String(30))
     tentativas: Mapped[int] = mapped_column(Integer, default=1)
     tentado_em: Mapped[datetime] = mapped_column(DateTime)

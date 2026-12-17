@@ -1,4 +1,5 @@
 from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -188,3 +189,66 @@ def test_horarios_registrados_sao_datetimes_sem_conteudo_sensivel(
     assert isinstance(entrega.tentado_em, datetime)
     assert isinstance(entrega.enviado_em, datetime)
     assert entrega.erro is None
+
+
+def test_chave_idempotente_reutiliza_sucesso_sem_novo_envio(
+    notificacao_temporaria,
+):
+    _, notificacao_id = notificacao_temporaria
+    email_service = Mock()
+    service = ReliableEmailService(email_service)
+    data = dados_envio(notificacao_id) | {
+        "chave_idempotencia": f"financeiro:test:{uuid4()}:EMAIL"
+    }
+
+    first = service.enviar_e_registrar(**data)
+    second = service.enviar_e_registrar(**data)
+
+    assert first.id == second.id
+    assert second.status == "SUCESSO"
+    assert email_service.enviar_email.call_count == 1
+
+
+def test_chave_idempotente_reutiliza_falha_na_retentativa(
+    notificacao_temporaria,
+):
+    _, notificacao_id = notificacao_temporaria
+    email_service = Mock()
+    email_service.enviar_email.side_effect = [TimeoutError(), None]
+    service = ReliableEmailService(email_service)
+    data = dados_envio(notificacao_id) | {
+        "chave_idempotencia": f"financeiro:test:{uuid4()}:EMAIL"
+    }
+
+    failed = service.enviar_e_registrar(**data)
+    retried = service.enviar_e_registrar(**data)
+
+    assert failed.id == retried.id
+    assert retried.status == "SUCESSO"
+    assert retried.tentativas == 2
+    assert email_service.enviar_email.call_count == 2
+
+
+def test_reserva_concorrente_envia_uma_unica_vez(notificacao_temporaria):
+    _, notificacao_id = notificacao_temporaria
+    email_service = Mock()
+    key = f"financeiro:test:{uuid4()}:EMAIL"
+    data = dados_envio(notificacao_id) | {"chave_idempotencia": key}
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        deliveries = list(executor.map(
+            lambda unused: ReliableEmailService(email_service).enviar_e_registrar(
+                **data
+            ),
+            range(2),
+        ))
+
+    assert deliveries[0].id == deliveries[1].id
+    assert email_service.enviar_email.call_count == 1
+    db = SessionLocal()
+    try:
+        assert len(db.scalars(select(EntregaEmail).where(
+            EntregaEmail.chave_idempotencia == key
+        )).all()) == 1
+    finally:
+        db.close()

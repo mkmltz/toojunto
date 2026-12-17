@@ -1,8 +1,9 @@
 import type { GrupoLista, SituacaoObrigacao } from "../types/groups";
+import { paymentPresentation } from "../utils/paymentPresentation";
 
 type PersonalPaymentSummaryProps = Pick<
   GrupoLista,
-  "situacao_recebimento" | "valor_obrigacao_atual" | "prazo_obrigacao_atual" | "situacao_obrigacao_atual" | "status_registro_obrigacao_atual"
+  "situacao_recebimento" | "valor_obrigacao_atual" | "prazo_obrigacao_atual" | "dias_ate_prazo_obrigacao_atual" | "alerta_prazo_obrigacao_atual" | "situacao_obrigacao_atual" | "status_registro_obrigacao_atual"
 >;
 
 function formatarDataSemFuso(data: string) {
@@ -20,9 +21,19 @@ function formatarValor(valor: string) {
 }
 
 export function PersonalPaymentSummary(props: PersonalPaymentSummaryProps) {
-  const { situacao_recebimento, valor_obrigacao_atual, prazo_obrigacao_atual, situacao_obrigacao_atual, status_registro_obrigacao_atual } = props;
+  const {
+    situacao_recebimento,
+    valor_obrigacao_atual,
+    prazo_obrigacao_atual,
+    dias_ate_prazo_obrigacao_atual,
+    alerta_prazo_obrigacao_atual,
+    situacao_obrigacao_atual,
+    status_registro_obrigacao_atual,
+  } = props;
   const camposExplicitamenteNulos = valor_obrigacao_atual === null
     && prazo_obrigacao_atual === null
+    && dias_ate_prazo_obrigacao_atual === null
+    && alerta_prazo_obrigacao_atual === null
     && situacao_obrigacao_atual === null
     && status_registro_obrigacao_atual === null;
   if (situacao_recebimento === "ATUAL" && camposExplicitamenteNulos) {
@@ -31,29 +42,22 @@ export function PersonalPaymentSummary(props: PersonalPaymentSummaryProps) {
 
   const valor = typeof valor_obrigacao_atual === "string" ? formatarValor(valor_obrigacao_atual) : null;
   const prazo = typeof prazo_obrigacao_atual === "string" ? formatarDataSemFuso(prazo_obrigacao_atual) : null;
+  const dias = dias_ate_prazo_obrigacao_atual;
+  const alerta = alerta_prazo_obrigacao_atual;
   const situacao = situacao_obrigacao_atual as SituacaoObrigacao | null | undefined;
-  if (!valor || !prazo || !situacao) return null;
+  if (!valor || !prazo || !situacao || typeof dias !== "number" || typeof alerta !== "boolean") return null;
+  if (!["PENDENTE", "AGUARDANDO_CONFIRMACAO", "CONFIRMADO", "REJEITADO", "ATRASADO"].includes(situacao)) return null;
+  if (situacao === "PENDENTE" && status_registro_obrigacao_atual !== null) return null;
+  if (situacao === "AGUARDANDO_CONFIRMACAO" && status_registro_obrigacao_atual !== "AGUARDANDO_CONFIRMACAO") return null;
+  if (situacao === "CONFIRMADO" && status_registro_obrigacao_atual !== "CONFIRMADO") return null;
+  if (situacao === "REJEITADO" && status_registro_obrigacao_atual !== "REJEITADO") return null;
+  if (situacao === "ATRASADO" && status_registro_obrigacao_atual !== null && status_registro_obrigacao_atual !== "REJEITADO" && status_registro_obrigacao_atual !== "AGUARDANDO_CONFIRMACAO") return null;
 
-  const aguardando = situacao === "AGUARDANDO_CONFIRMACAO"
-    || (situacao === "ATRASADO" && status_registro_obrigacao_atual === "AGUARDANDO_CONFIRMACAO");
-  if (aguardando) {
-    if (status_registro_obrigacao_atual !== "AGUARDANDO_CONFIRMACAO") return null;
-    return <section className="personal-payment personal-payment-waiting" aria-label="Sua obrigação neste ciclo"><strong>Aguardando confirmação</strong><p>Seu pagamento já foi informado.</p></section>;
-  }
-  if (situacao === "CONFIRMADO") {
-    if (status_registro_obrigacao_atual !== "CONFIRMADO") return null;
-    return <section className="personal-payment personal-payment-confirmed" aria-label="Sua obrigação neste ciclo"><strong>Pagamento do ciclo confirmado!</strong></section>;
-  }
-  if (situacao === "REJEITADO") {
-    if (status_registro_obrigacao_atual !== "REJEITADO") return null;
-    return <section className="personal-payment personal-payment-rejected" aria-label="Sua obrigação neste ciclo"><strong>Pagamento rejeitado</strong><b>{valor}</b><p>Prazo: {prazo}</p><p>Verifique os detalhes.</p></section>;
-  }
-  if (situacao === "PENDENTE") {
-    if (status_registro_obrigacao_atual !== null) return null;
-    return <section className="personal-payment" aria-label="Sua obrigação neste ciclo"><span>Seu próximo pagamento</span><strong className="personal-payment-value">{valor}</strong><p>Pagar até {prazo}</p></section>;
-  }
-  if (situacao === "ATRASADO" && status_registro_obrigacao_atual === null) {
-    return <section className="personal-payment personal-payment-overdue" aria-label="Sua obrigação neste ciclo"><span>Seu próximo pagamento</span><strong className="personal-payment-value">{valor}</strong><p>Prazo: {prazo}</p><strong>Pagamento atrasado</strong></section>;
-  }
-  return null;
+  const presentation = paymentPresentation(situacao, status_registro_obrigacao_atual, dias, alerta);
+  const semCobranca = presentation.tone === "waiting" || presentation.tone === "confirmed";
+  return <section className={`personal-payment personal-payment-${presentation.tone}`} aria-label="Sua obrigação neste ciclo">
+    <strong>{presentation.message}</strong>
+    {!semCobranca && <><b className="personal-payment-value">{valor}</b><p>Data de pagamento: {prazo}</p></>}
+    {presentation.details.map((detail) => <p key={detail}>{detail}</p>)}
+  </section>;
 }

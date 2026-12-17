@@ -18,12 +18,11 @@ from ..models import (
 )
 from ..notifications.events import (
     notificar_ciclo_iniciado,
+    notificar_cobranca_diaria,
     notificar_grupo_cancelado,
-    notificar_pagamento_atrasado,
     notificar_pagamento_confirmado,
     notificar_pagamento_informado,
     notificar_pagamento_rejeitado,
-    notificar_pagamento_vencendo,
     notificar_sorteio_realizado,
 )
 from .schemas import (
@@ -52,6 +51,7 @@ from .compensation import (
     TAXA_ANUAL_COMPENSACAO,
     valores_ultimo_ciclo,
 )
+from .deadlines import calcular_prazo_pagamento, data_atual_bahia
 
 
 def _normalizar_nome_grupo(nome: str) -> str:
@@ -280,6 +280,8 @@ def listar_grupos_do_usuario(
         situacao_recebimento = None
         valor_obrigacao_atual = None
         prazo_obrigacao_atual = None
+        dias_ate_prazo_obrigacao_atual = None
+        alerta_prazo_obrigacao_atual = None
         situacao_obrigacao_atual = None
         status_registro_obrigacao_atual = None
         if grupo.status == "ATIVO":
@@ -326,9 +328,14 @@ def listar_grupos_do_usuario(
                     grupo, ciclo_atual
                 )
                 valor_obrigacao_atual = valores[participante_usuario.id]
-                prazo_obrigacao_atual = data_prevista_ciclo - timedelta(days=5)
+                prazo = calcular_prazo_pagamento(data_prevista_ciclo)
+                prazo_obrigacao_atual = prazo.data_vencimento
+                dias_ate_prazo_obrigacao_atual = prazo.dias_restantes
+                alerta_prazo_obrigacao_atual = prazo.em_alerta and (
+                    pagamento is None or pagamento.status == "REJEITADO"
+                )
                 situacao_obrigacao_atual = _classificar_situacao_obrigacao(
-                    pagamento, (data_prevista_ciclo - date.today()).days
+                    pagamento, prazo.dias_restantes
                 )
                 status_registro_obrigacao_atual = (
                     pagamento.status if pagamento is not None else None
@@ -343,6 +350,8 @@ def listar_grupos_do_usuario(
             situacao_recebimento=situacao_recebimento,
             valor_obrigacao_atual=valor_obrigacao_atual,
             prazo_obrigacao_atual=prazo_obrigacao_atual,
+            dias_ate_prazo_obrigacao_atual=dias_ate_prazo_obrigacao_atual,
+            alerta_prazo_obrigacao_atual=alerta_prazo_obrigacao_atual,
             situacao_obrigacao_atual=situacao_obrigacao_atual,
             status_registro_obrigacao_atual=status_registro_obrigacao_atual,
         ))
@@ -531,12 +540,12 @@ def _classificar_situacao_obrigacao(
 ) -> SituacaoObrigacao:
     if pagamento is not None and pagamento.status == "CONFIRMADO":
         return SituacaoObrigacao.CONFIRMADO
+    if pagamento is not None and pagamento.status == "AGUARDANDO_CONFIRMACAO":
+        return SituacaoObrigacao.AGUARDANDO_CONFIRMACAO
+    if dias_ate_data_prevista < 0:
+        return SituacaoObrigacao.ATRASADO
     if pagamento is not None and pagamento.status == "REJEITADO":
         return SituacaoObrigacao.REJEITADO
-    if dias_ate_data_prevista <= 0:
-        return SituacaoObrigacao.ATRASADO
-    if pagamento is not None:
-        return SituacaoObrigacao.AGUARDANDO_CONFIRMACAO
     return SituacaoObrigacao.PENDENTE
 
 
@@ -553,9 +562,7 @@ def _obrigacoes_pagamento(
         ).all()
     } if ciclo else {}
     data_prevista = (grupo.data_inicio + timedelta(days=(numero_ciclo - 1) * 30)).date()
-    prazo = data_prevista - timedelta(days=5)
-    dias_ate_data = (data_prevista - date.today()).days
-    dias_ate_prazo = (prazo - date.today()).days
+    prazo = calcular_prazo_pagamento(data_prevista)
     ciclo_atual_ativo = (
         grupo.status == "ATIVO"
         and numero_ciclo == _numero_ciclo_atual(grupo, db)
@@ -586,14 +593,14 @@ def _obrigacoes_pagamento(
             ),
             valor=valores_por_pagador[participante.id],
             data_prevista=data_prevista,
-            prazo_pagamento=prazo,
-            dias_ate_data_prevista=dias_ate_data,
-            dias_ate_prazo=dias_ate_prazo,
-            alerta_prazo=1 <= dias_ate_data <= 5 and (
+            prazo_pagamento=prazo.data_vencimento,
+            dias_ate_data_prevista=prazo.dias_restantes,
+            dias_ate_prazo=prazo.dias_restantes,
+            alerta_prazo=prazo.em_alerta and (
                 participante.id not in pagamentos or pagamentos[participante.id].status == "REJEITADO"
             ),
             situacao=_classificar_situacao_obrigacao(
-                pagamentos.get(participante.id), dias_ate_data
+                pagamentos.get(participante.id), prazo.dias_restantes
             ),
             status_registro=pagamentos[participante.id].status if participante.id in pagamentos else None,
             declarado_em=pagamentos[participante.id].data_pagamento if participante.id in pagamentos else None,
@@ -686,21 +693,32 @@ def notificar_pendencias_financeiras(
     )
     usuarios = {usuario.id: usuario for _, usuario in integrantes}
     notificacoes = []
+    data_local = data_atual_bahia()
     for obrigacao in obrigacoes:
+        if obrigacao.pagamento_id is not None:
+            db.expire_all()
+            registro_atual = db.get(Pagamento, obrigacao.pagamento_id)
+            if (
+                registro_atual is None
+                or registro_atual.status in {
+                    "AGUARDANDO_CONFIRMACAO",
+                    "CONFIRMADO",
+                }
+            ):
+                continue
         pagador = usuarios[obrigacao.pagador_usuario_id]
-        if obrigacao.alerta_prazo:
-            notificacoes.append(notificar_pagamento_vencendo(
+        if obrigacao.alerta_prazo or obrigacao.situacao == SituacaoObrigacao.ATRASADO:
+            notificacoes.append(notificar_cobranca_diaria(
                 grupo,
                 numero_ciclo,
                 pagador,
+                obrigacao.pagador_id,
+                obrigacao.recebedor_nome,
+                obrigacao.valor,
                 obrigacao.prazo_pagamento,
-                db,
-            ))
-        elif obrigacao.situacao == SituacaoObrigacao.ATRASADO:
-            notificacoes.append(notificar_pagamento_atrasado(
-                grupo,
-                numero_ciclo,
-                pagador,
+                obrigacao.dias_ate_prazo,
+                data_local,
+                obrigacao.status_registro == "REJEITADO",
                 db,
             ))
     return notificacoes
@@ -821,6 +839,8 @@ def avaliar_pagamento(
             numero_ciclo,
             pagador_usuario,
             db,
+            recebedor_nome=recebedor.nome,
+            valor=pagamento.valor,
         )
     if proximo_ciclo_iniciado is not None:
         notificar_ciclo_iniciado(grupo, proximo_ciclo_iniciado, db)

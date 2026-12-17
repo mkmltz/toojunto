@@ -368,8 +368,8 @@ def test_us011_obrigacoes_autorizacao_e_declaracao(contexto):
     assert {o["pagador_usuario_id"] for o in obrigacoes} == {pagador.id, outro.id}
     assert all(o["recebedor_nome"] == "Gestor" for o in obrigacoes)
     assert all(o["valor"] == "100.00" for o in obrigacoes)
-    assert all(o["prazo_pagamento"] == (inicio - timedelta(days=5)).isoformat() for o in obrigacoes)
-    assert all(o["dias_ate_prazo"] == (inicio - date.today()).days - 5 for o in obrigacoes)
+    assert all(o["prazo_pagamento"] == inicio.isoformat() for o in obrigacoes)
+    assert all(o["dias_ate_prazo"] == (inicio - date.today()).days for o in obrigacoes)
     assert all(o["situacao"] == "PENDENTE" and o["status_registro"] is None for o in obrigacoes)
     assert client.post(caminho, headers=headers(gestor)).status_code == 409
     assert client.post(caminho, headers=headers(pagador), json={"valor": "1.00"}).status_code == 422
@@ -524,39 +524,56 @@ def test_us011_prazo_alerta_e_atraso(contexto):
     grupo, _ = preparar_grupo(contexto)
     assert client.post(f"/groups/{grupo['id']}/draw", headers=headers(gestor)).status_code == 200
     caminho = f"/groups/{grupo['id']}/cycles/1/payments"
-    db = SessionLocal()
-    try:
-        db.get(Grupo, grupo["id"]).data_inicio = date.today() + timedelta(days=5)
-        db.commit()
-    finally:
-        db.close()
-    obrigacao = client.get(caminho, headers=headers(pagador)).json()[0]
-    assert obrigacao["dias_ate_data_prevista"] == 5
-    assert obrigacao["dias_ate_prazo"] == 0
-    assert obrigacao["alerta_prazo"] is True
-    db = SessionLocal()
-    try:
-        db.get(Grupo, grupo["id"]).data_inicio = date.today() + timedelta(days=2)
-        db.commit()
-    finally:
-        db.close()
-    obrigacao = client.get(caminho, headers=headers(pagador)).json()[0]
-    assert obrigacao["dias_ate_data_prevista"] == 2
-    assert obrigacao["alerta_prazo"] is True
-    db = SessionLocal()
-    try:
-        db.get(Grupo, grupo["id"]).data_inicio = date.today() - timedelta(days=2)
-        db.commit()
-    finally:
-        db.close()
-    obrigacao = client.get(caminho, headers=headers(pagador)).json()[0]
-    assert obrigacao["situacao"] == "ATRASADO"
-    assert obrigacao["dias_ate_data_prevista"] == -2
-    assert obrigacao["alerta_prazo"] is False
-    assert client.post(caminho, headers=headers(pagador)).status_code == 201
-    declarada = client.get(caminho, headers=headers(pagador)).json()[0]
-    assert declarada["situacao"] == "ATRASADO"
-    assert declarada["status_registro"] == "AGUARDANDO_CONFIRMACAO"
+
+    def definir_vencimento(dias_restantes):
+        db = SessionLocal()
+        try:
+            db.get(Grupo, grupo["id"]).data_inicio = (
+                date.today() + timedelta(days=dias_restantes)
+            )
+            db.commit()
+        finally:
+            db.close()
+
+    for dias_restantes, em_alerta in (
+        (6, False), (5, True), (2, True), (1, True), (0, True),
+    ):
+        definir_vencimento(dias_restantes)
+        obrigacao = client.get(caminho, headers=headers(pagador)).json()[0]
+        assert obrigacao["prazo_pagamento"] == (
+            date.today() + timedelta(days=dias_restantes)
+        ).isoformat()
+        assert obrigacao["dias_ate_data_prevista"] == dias_restantes
+        assert obrigacao["dias_ate_prazo"] == dias_restantes
+        assert obrigacao["alerta_prazo"] is em_alerta
+        assert obrigacao["situacao"] == "PENDENTE"
+
+    declarada = client.post(caminho, headers=headers(pagador))
+    assert declarada.status_code == 201
+    pagamento_id = declarada.json()["pagamento_id"]
+
+    definir_vencimento(-1)
+    aguardando = client.get(caminho, headers=headers(pagador)).json()[0]
+    assert aguardando["situacao"] == "AGUARDANDO_CONFIRMACAO"
+    assert aguardando["alerta_prazo"] is False
+
+    assert client.post(
+        f"{caminho}/{pagamento_id}/reject", headers=headers(gestor)
+    ).status_code == 200
+    rejeitada = client.get(caminho, headers=headers(pagador)).json()[0]
+    assert rejeitada["situacao"] == "ATRASADO"
+    assert rejeitada["status_registro"] == "REJEITADO"
+    assert rejeitada["dias_ate_data_prevista"] == -1
+
+    redeclarada = client.post(caminho, headers=headers(pagador))
+    assert redeclarada.status_code == 201
+    assert client.post(
+        f"{caminho}/{redeclarada.json()['pagamento_id']}/confirm",
+        headers=headers(gestor),
+    ).status_code == 200
+    confirmada = client.get(caminho, headers=headers(pagador)).json()[0]
+    assert confirmada["situacao"] == "CONFIRMADO"
+    assert confirmada["alerta_prazo"] is False
 
 
 def test_declaracao_notifica_so_contemplado_pos_commit_com_email_associado(
@@ -741,7 +758,7 @@ def test_eventos_de_vencimento_e_atraso_sao_idempotentes_e_isolados(
         assert len(entregas) == 2
         assert all(entrega.status == "SUCESSO" for entrega in entregas)
 
-        grupo_persistido.data_inicio = date.today()
+        grupo_persistido.data_inicio = date.today() - timedelta(days=1)
         db.commit()
         failing_delivery = FailingEmailDelivery()
         monkeypatch.setattr(
@@ -753,14 +770,17 @@ def test_eventos_de_vencimento_e_atraso_sao_idempotentes_e_isolados(
         atraso_repetido = financial_notifications.run_financial_notification_job()
         assert atrasadas.groups_processed == 1
         assert atraso_repetido.groups_processed == 1
-        assert len(failing_delivery.calls) == 2
+        # A falha simulada não persiste resultado; cada reexecução tenta o canal
+        # novamente sem afetar a idempotência da notificação interna.
+        assert len(failing_delivery.calls) == 4
         notificacoes_atraso = db.scalars(select(Notificacao).where(
             Notificacao.tipo == "PAGAMENTO_ATRASADO",
             Notificacao.referencia_contextual == f"/groups/{grupo['id']}",
         )).all()
-        assert {item.usuario_id for item in notificacoes_atraso} == {
-            usuario.id for usuario in contexto[1:3]
-        }
+        # A chave homologada não inclui o tipo do lembrete: uma obrigação que
+        # teve a data alterada artificialmente no mesmo dia não recebe segunda
+        # cobrança diária em outro evento.
+        assert notificacoes_atraso == []
     finally:
         db.close()
 
@@ -854,7 +874,9 @@ def test_rejeicao_notifica_so_pagador_pos_commit_e_cada_nova_rejeicao(
     evento_original = groups_service.notificar_pagamento_rejeitado
     estados_observados = []
 
-    def notificar_apos_commit(grupo_evento, numero_ciclo, destinatario, db):
+    def notificar_apos_commit(
+        grupo_evento, numero_ciclo, destinatario, db, **kwargs
+    ):
         verificacao = SessionLocal()
         try:
             estados_observados.append(
@@ -862,7 +884,9 @@ def test_rejeicao_notifica_so_pagador_pos_commit_e_cada_nova_rejeicao(
             )
         finally:
             verificacao.close()
-        return evento_original(grupo_evento, numero_ciclo, destinatario, db)
+        return evento_original(
+            grupo_evento, numero_ciclo, destinatario, db, **kwargs
+        )
 
     monkeypatch.setattr(
         groups_service,
@@ -900,13 +924,12 @@ def test_rejeicao_notifica_so_pagador_pos_commit_e_cada_nova_rejeicao(
         }
         assert externo.id not in {item.usuario_id for item in rejeicoes}
         assert all(
-            item.titulo == "Pagamento não confirmado" for item in rejeicoes
+            item.titulo == "Pagamento rejeitado" for item in rejeicoes
         )
         assert all(
             item.mensagem == (
                 "O pagamento informado não foi confirmado pelo contemplado. "
-                "Acesse o grupo para verificar e, se necessário, informe "
-                "novamente o pagamento."
+                "Acesse o grupo para verificar e regularizar seu compromisso."
             )
             for item in rejeicoes
         )
@@ -919,7 +942,7 @@ def test_rejeicao_notifica_so_pagador_pos_commit_e_cada_nova_rejeicao(
         assert email_service.enviar_email.call_count == 3
         chamadas_rejeicao = [
             call for call in email_service.enviar_email.call_args_list
-            if call.kwargs["action_label"] == "Ver pagamento"
+            if call.kwargs["action_label"] == "Verificar pagamento"
         ]
         assert len(chamadas_rejeicao) == 2
         assert all(
@@ -1020,6 +1043,7 @@ def test_us012_rejeicao_nova_declaracao_e_permissoes(contexto):
     assert client.post(rejeitar, headers=headers(gestor)).status_code == 409
     rejeitada = client.get(caminho, headers=headers(terceiro)).json()[0]
     assert rejeitada["situacao"] == "REJEITADO"
+    assert rejeitada["status_registro"] == "REJEITADO"
     assert rejeitada["pagamento_id"] == pagamento_id
     nova = client.post(caminho, headers=headers(pagador))
     assert nova.status_code == 201

@@ -21,6 +21,13 @@ function formatarDataHora(value: string) {
   }).format(date);
 }
 
+function paymentNotificationClass(type: string) {
+  if (type === "PAGAMENTO_CONFIRMADO") return " notification-payment-confirmed";
+  if (type === "PAGAMENTO_ATRASADO" || type === "PAGAMENTO_REJEITADO") return " notification-payment-overdue";
+  if (type.startsWith("PAGAMENTO_")) return " notification-payment-alert";
+  return "";
+}
+
 export function NotificationsPage({
   nomeUsuario,
   notificacoes,
@@ -52,7 +59,7 @@ export function NotificationsPage({
           {notificacoes.map((notification) => {
             const unread = notification.status === "NAO_LIDA";
             return <button
-              className={`notification-item${unread ? " notification-unread" : ""}`}
+              className={`notification-item${unread ? " notification-unread" : ""}${paymentNotificationClass(notification.tipo)}`}
               type="button"
               key={notification.id}
               disabled={lendoId === notification.id}

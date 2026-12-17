@@ -134,7 +134,13 @@ def test_api_documentation_is_enabled_in_development():
 
     assert client.get("/docs").status_code == 200
     assert client.get("/redoc").status_code == 200
-    assert client.get("/openapi.json").status_code == 200
+    openapi_response = client.get("/openapi.json")
+    assert openapi_response.status_code == 200
+    propriedades = openapi_response.json()["components"]["schemas"][
+        "GrupoListaResposta"
+    ]["properties"]
+    assert "dias_ate_prazo_obrigacao_atual" in propriedades
+    assert "alerta_prazo_obrigacao_atual" in propriedades
 
 
 def test_api_documentation_is_disabled_by_default_in_production():

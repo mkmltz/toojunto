@@ -65,7 +65,7 @@ describe("US-049 — transparência das regras", () => {
     expect(regras.getByText("Compensação financeira")).toBeInTheDocument();
     expect(regras.getByText("Transferências via Pix")).toBeInTheDocument();
     expect(regras.getByText("Pagamentos pendentes")).toBeInTheDocument();
-    expect(regras.getByText("O prazo informado para pagamento é cinco dias antes da data prevista do ciclo.")).toBeInTheDocument();
+    expect(regras.getByText("O pagamento deve ser efetuado até a data prevista do ciclo. O toojunto envia lembretes diários a partir de cinco dias antes do vencimento. Após a data prevista, pagamentos pendentes são considerados atrasados.")).toBeInTheDocument();
   });
 
   it("oculta somente a compensação em grupos legados sem compensação", () => {

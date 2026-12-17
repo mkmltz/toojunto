@@ -64,6 +64,8 @@ export interface GrupoLista extends GrupoComPapel {
   situacao_recebimento?: SituacaoCiclo | null;
   valor_obrigacao_atual?: string | null;
   prazo_obrigacao_atual?: string | null;
+  dias_ate_prazo_obrigacao_atual?: number | null;
+  alerta_prazo_obrigacao_atual?: boolean | null;
   situacao_obrigacao_atual?: SituacaoObrigacao | null;
   status_registro_obrigacao_atual?: string | null;
 }

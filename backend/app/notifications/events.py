@@ -1,6 +1,8 @@
 from datetime import date
+from decimal import Decimal
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -12,6 +14,11 @@ from ..email import (
 from ..formatting import format_person_name
 from ..models import Grupo, Notificacao, Participante, Usuario
 from .service import NotificationService
+from .financial import (
+    FinancialMessage,
+    build_daily_financial_message,
+    build_rejected_payment_message,
+)
 
 
 def _reliable_email_service() -> ReliableEmailService:
@@ -27,6 +34,8 @@ def _notify_user(
     reference: str,
     action_label: str,
     db: Session,
+    email_subject: str | None = None,
+    email_message: str | None = None,
 ) -> Notificacao:
     notification = NotificationService.criar_notificacao(
         usuario_id=recipient.id,
@@ -40,9 +49,9 @@ def _notify_user(
         _reliable_email_service().enviar_e_registrar(
             destinatario=recipient.email,
             evento=event,
-            assunto=title,
+            assunto=email_subject or title,
             titulo=title,
-            mensagem=message,
+            mensagem=email_message or message,
             notificacao_id=notification.id,
             action_path=reference,
             action_label=action_label,
@@ -81,6 +90,93 @@ def _notify_user_once(
         message=message,
         reference=reference,
         action_label=action_label,
+        db=db,
+    )
+
+
+def _notify_financial_daily(
+    *,
+    recipient: Usuario,
+    group: Grupo,
+    cycle_number: int,
+    participant_id: int,
+    local_date: date,
+    content: FinancialMessage,
+    db: Session,
+) -> Notificacao:
+    key_base = (
+        f"financeiro:grupo:{group.id}:ciclo:{cycle_number}:"
+        f"participante:{participant_id}:{local_date.isoformat()}"
+    )
+    internal_key = f"{key_base}:IN_APP"
+    try:
+        notification = NotificationService.criar_notificacao(
+            usuario_id=recipient.id,
+            tipo=content.event,
+            titulo=content.title,
+            mensagem=content.internal_message,
+            referencia_contextual=f"/groups/{group.id}",
+            chave_idempotencia=internal_key,
+            db=db,
+        )
+    except IntegrityError:
+        db.rollback()
+        notification = db.scalar(
+            select(Notificacao).where(
+                Notificacao.chave_idempotencia == internal_key
+            )
+        )
+        if notification is None:
+            raise
+
+    try:
+        _reliable_email_service().enviar_e_registrar(
+            destinatario=recipient.email,
+            evento=content.event,
+            assunto=content.email_subject,
+            titulo=content.title,
+            mensagem=content.email_body,
+            notificacao_id=notification.id,
+            action_path=f"/groups/{group.id}",
+            action_label=content.action_label,
+            chave_idempotencia=f"{key_base}:EMAIL",
+        )
+    except EmailDeliveryPersistenceError:
+        pass
+    return notification
+
+
+def notificar_cobranca_diaria(
+    grupo: Grupo,
+    numero_ciclo: int,
+    pagador: Usuario,
+    participante_id: int,
+    recebedor_nome: str,
+    valor: Decimal,
+    prazo: date,
+    dias_ate_prazo: int,
+    data_local: date,
+    pagamento_rejeitado: bool,
+    db: Session,
+) -> Notificacao:
+    content = build_daily_financial_message(
+        recipient_name=pagador.nome,
+        group_name=grupo.nome,
+        cycle_number=numero_ciclo,
+        total_cycles=grupo.quantidade_ciclos,
+        contemplated_name=recebedor_nome,
+        amount=valor,
+        due_date=prazo,
+        days_until_due=dias_ate_prazo,
+        previously_rejected=pagamento_rejeitado,
+    )
+    return _notify_financial_daily(
+        recipient=pagador,
+        group=grupo,
+        cycle_number=numero_ciclo,
+        participant_id=participante_id,
+        local_date=data_local,
+        content=content,
         db=db,
     )
 
@@ -268,19 +364,40 @@ def notificar_pagamento_rejeitado(
     numero_ciclo: int,
     pagador: Usuario,
     db: Session,
+    recebedor_nome: str | None = None,
+    valor: Decimal | None = None,
 ) -> Notificacao:
+    if recebedor_nome is None or valor is None:
+        return _notify_user(
+            recipient=pagador,
+            event="PAGAMENTO_REJEITADO",
+            title="Pagamento rejeitado",
+            message=(
+                "O pagamento informado não foi confirmado pelo contemplado. "
+                "Acesse o grupo para verificar e regularizar seu compromisso."
+            ),
+            reference=f"/groups/{grupo.id}",
+            action_label="Verificar pagamento",
+            db=db,
+        )
+    content = build_rejected_payment_message(
+        recipient_name=pagador.nome,
+        group_name=grupo.nome,
+        cycle_number=numero_ciclo,
+        total_cycles=grupo.quantidade_ciclos,
+        contemplated_name=recebedor_nome,
+        amount=valor,
+    )
     return _notify_user(
         recipient=pagador,
-        event="PAGAMENTO_REJEITADO",
-        title="Pagamento não confirmado",
-        message=(
-            "O pagamento informado não foi confirmado pelo contemplado. "
-            "Acesse o grupo para verificar e, se necessário, informe "
-            "novamente o pagamento."
-        ),
+        event=content.event,
+        title=content.title,
+        message=content.internal_message,
         reference=f"/groups/{grupo.id}",
-        action_label="Ver pagamento",
+        action_label=content.action_label,
         db=db,
+        email_subject=content.email_subject,
+        email_message=content.email_body,
     )
 
 

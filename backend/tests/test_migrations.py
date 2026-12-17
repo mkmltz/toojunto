@@ -43,6 +43,12 @@ COMPENSATION_MIGRATION = (
     / "versions"
     / "b9d4f2a6c8e1_compensacao_modelo_b.py"
 )
+IDEMPOTENCY_MIGRATION = (
+    BACKEND_ROOT
+    / "migrations"
+    / "versions"
+    / "d2f7a4c9e1b6_idempotencia_notificacoes_financeiras.py"
+)
 EXPECTED_TABLES = {
     "ciclos",
     "contemplacoes",
@@ -63,14 +69,38 @@ def test_alembic_has_single_head_with_compensation_revision():
     revisions = list(scripts.walk_revisions())
 
     assert Path(scripts.dir).resolve() == BACKEND_ROOT / "migrations"
-    assert len(revisions) == 6
-    assert revisions[0].revision == "b9d4f2a6c8e1"
-    assert revisions[0].down_revision == "a8c3e1f5b7d9"
-    assert revisions[0].doc == "compensacao modelo b"
-    assert revisions[1].revision == "a8c3e1f5b7d9"
+    assert len(revisions) == 7
+    assert revisions[0].revision == "d2f7a4c9e1b6"
+    assert revisions[0].down_revision == "b9d4f2a6c8e1"
+    assert revisions[1].revision == "b9d4f2a6c8e1"
     assert revisions[-1].revision == "9b2f1c4d7e6a"
     assert revisions[-1].down_revision is None
-    assert scripts.get_heads() == ["b9d4f2a6c8e1"]
+    assert scripts.get_heads() == ["d2f7a4c9e1b6"]
+
+
+def test_financial_idempotency_migration_is_additive_and_symmetric():
+    spec = importlib.util.spec_from_file_location(
+        "idempotency_migration", IDEMPOTENCY_MIGRATION
+    )
+    assert spec is not None and spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    migration.op = Mock()
+
+    migration.upgrade()
+
+    assert migration.op.add_column.call_count == 2
+    assert migration.op.create_index.call_count == 2
+    assert all(
+        call.kwargs["unique"] is True
+        for call in migration.op.create_index.call_args_list
+    )
+
+    migration.op.reset_mock()
+    migration.downgrade()
+
+    assert migration.op.drop_index.call_count == 2
+    assert migration.op.drop_column.call_count == 2
 
 
 def test_alembic_env_uses_application_database_url_and_metadata(monkeypatch):

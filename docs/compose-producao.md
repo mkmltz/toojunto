@@ -515,7 +515,7 @@ evidência necessária para homologar a release em execução.
 
 ## Agendamento dos lembretes financeiros
 
-Para a MVP 0.3, o acionador escolhido é o `cron` do host. O job roda diariamente
+Para a MVP 1.0, o acionador escolhido é o `cron` do host. O job roda diariamente
 às 08:00 no fuso `America/Bahia`, em container efêmero do serviço Backend. O
 `flock` impede duas execuções simultâneas e a saída é anexada a um log dedicado.
 
@@ -533,8 +533,18 @@ de notificações e entregas criados. Execute novamente de forma controlada para
 confirmar a idempotência. Exit code diferente de zero fica registrado no log;
 o job não deve ser repetido manualmente por tentativa e erro sem diagnóstico.
 
-Para desabilitar, comente ou remova somente essa entrada do crontab e confirme
-com `crontab -l`. A remoção do agendamento não altera dados nem containers.
+Defina `FINANCIAL_NOTIFICATIONS_ENABLED=false` para desabilitar o processamento
+sem remover o agendamento. A execução manual controlada usa
+`python -m app.jobs.financial_notifications --force`. Uma execução perdida pode
+ser recuperada no mesmo dia com esse comando: as chaves diárias impedem nova
+cobrança nos canais já processados. Não use `--force` para criar cobranças
+retroativas de dias anteriores.
+
+Entregas de e-mail com falha confirmada ficam em `FALHA` e podem ser retomadas
+pela execução do mesmo dia, reutilizando o registro. Uma entrega `PENDENTE` após
+falha na persistência do resultado é considerada indeterminada: ela exige
+conciliação operacional com o provedor e não recebe retentativa cega, pois o
+provedor pode já ter aceitado a mensagem.
 
 ## Operação
 

@@ -109,6 +109,21 @@ describe("interface mínima de notificações", () => {
     expect(await screen.findByText("Você ainda não tem notificações.")).toBeInTheDocument();
   });
 
+  it("prepara indicadores semânticos para notificações financeiras", async () => {
+    const financeiras: NotificationItem[] = [
+      { ...lida, id: 20, tipo: "PAGAMENTO_VENCENDO", titulo: "Pagamento vence amanhã", mensagem: "Pagamento deve ser efetuado amanhã" },
+      { ...lida, id: 21, tipo: "PAGAMENTO_ATRASADO", titulo: "Pagamento atrasado", mensagem: "2 dias de atraso." },
+      { ...lida, id: 22, tipo: "PAGAMENTO_CONFIRMADO", titulo: "Pagamento confirmado", mensagem: "Pagamento confirmado" },
+    ];
+    mockApi({ notifications: financeiras });
+    await renderizarAutenticado();
+    fireEvent.click(await screen.findByRole("button", { name: "Notificações" }));
+
+    expect(await screen.findByRole("button", { name: "Pagamento vence amanhã" })).toHaveClass("notification-payment-alert");
+    expect(screen.getByRole("button", { name: "Pagamento atrasado" })).toHaveClass("notification-payment-overdue");
+    expect(screen.getByRole("button", { name: "Pagamento confirmado" })).toHaveClass("notification-payment-confirmed");
+  });
+
   it("marca como lida, atualiza contador e navega para a referência", async () => {
     mockApi({ count: 1, notifications: [naoLida] });
     await renderizarAutenticado();
