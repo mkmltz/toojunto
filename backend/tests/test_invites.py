@@ -11,6 +11,7 @@ from sqlalchemy import delete, select
 
 from app.auth.security import criar_token_acesso, gerar_hash_senha
 from app.db import SessionLocal
+from app.groups.deadlines import data_atual_negocio
 from app.main import app
 from app.models import (
     Convite, EntregaEmail, Grupo, Notificacao, Participante, RecusaConvite,
@@ -110,7 +111,7 @@ def criar_grupo_e_convite(
             "valor_cota": "150.00",
             "quantidade_participantes": quantidade_participantes,
             "quantidade_ciclos": quantidade_participantes,
-            "data_inicio": date.today().isoformat(),
+            "data_inicio": data_atual_negocio().isoformat(),
         },
         headers=headers(gestor),
     )
@@ -173,7 +174,7 @@ def test_consulta_publica_retorna_somente_dados_essenciais(contexto_convite):
         "total_previsto_ultimo_contemplado": "452.19",
         "compensacao_somente_ultimo_ciclo": True,
         "available_slots": 2,
-        "start_date": date.today().isoformat(),
+        "start_date": data_atual_negocio().isoformat(),
     }
     assert "email" not in response.json()
     assert "telefone" not in response.json()
@@ -512,7 +513,7 @@ def test_aceite_faz_rollback_quando_persistencia_falha(contexto_convite):
         valor_premio=Decimal("200.00"),
         quantidade_participantes=2,
         quantidade_ciclos=2,
-        data_inicio=date.today(),
+        data_inicio=data_atual_negocio(),
         status="RASCUNHO",
     )
     db = MagicMock()

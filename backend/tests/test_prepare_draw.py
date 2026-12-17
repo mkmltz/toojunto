@@ -7,6 +7,7 @@ from sqlalchemy import delete, select
 
 from app.auth.security import criar_token_acesso, gerar_hash_senha
 from app.db import SessionLocal
+from app.groups.deadlines import data_atual_negocio
 from app.main import app
 from app.models import (
     Ciclo, Convite, EntregaEmail, Grupo, Notificacao, Participante, Usuario,
@@ -58,7 +59,7 @@ def grupo_com_convite(gestor):
     response = client.post("/groups", json={
         "nome": "Grupo sorteio", "valor_cota": "100.00",
         "quantidade_participantes": 2, "quantidade_ciclos": 2,
-        "data_inicio": date.today().isoformat(),
+        "data_inicio": data_atual_negocio().isoformat(),
     }, headers=headers(gestor))
     assert response.status_code == 201
     grupo = response.json()

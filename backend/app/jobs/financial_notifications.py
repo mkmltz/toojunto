@@ -45,7 +45,7 @@ def run_financial_notification_job(
     session_factory: Callable[[], Session] = SessionLocal,
 ) -> FinancialNotificationJobResult:
     """Run existing financial notification rules for every active group."""
-    logger.info("financial_notification_job_started timezone=America/Bahia")
+    logger.info("financial_notification_job_started timezone=America/Sao_Paulo")
     db = session_factory()
     groups_scanned = 0
     groups_processed = 0

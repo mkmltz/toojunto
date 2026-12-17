@@ -13,6 +13,7 @@ from app.auth.security import criar_token_acesso, gerar_hash_senha
 from app.db import SessionLocal
 from app.email import EmailDeliveryPersistenceError, ReliableEmailService
 from app.groups import service as groups_service
+from app.groups.deadlines import data_atual_negocio
 from app.jobs import financial_notifications
 from app.main import app
 from app.models import (
@@ -81,7 +82,7 @@ def contexto():
 
 
 def criar_grupo(gestor, nome="Grupo para sorteio"):
-    inicio = date.today() + timedelta(days=40)
+    inicio = data_atual_negocio() + timedelta(days=40)
     resposta = client.post("/groups", json={
         "nome": nome, "valor_cota": "100.00",
         "quantidade_participantes": 3, "quantidade_ciclos": 3,
@@ -369,7 +370,10 @@ def test_us011_obrigacoes_autorizacao_e_declaracao(contexto):
     assert all(o["recebedor_nome"] == "Gestor" for o in obrigacoes)
     assert all(o["valor"] == "100.00" for o in obrigacoes)
     assert all(o["prazo_pagamento"] == inicio.isoformat() for o in obrigacoes)
-    assert all(o["dias_ate_prazo"] == (inicio - date.today()).days for o in obrigacoes)
+    assert all(
+        o["dias_ate_prazo"] == (inicio - data_atual_negocio()).days
+        for o in obrigacoes
+    )
     assert all(o["situacao"] == "PENDENTE" and o["status_registro"] is None for o in obrigacoes)
     assert client.post(caminho, headers=headers(gestor)).status_code == 409
     assert client.post(caminho, headers=headers(pagador), json={"valor": "1.00"}).status_code == 422
@@ -529,7 +533,7 @@ def test_us011_prazo_alerta_e_atraso(contexto):
         db = SessionLocal()
         try:
             db.get(Grupo, grupo["id"]).data_inicio = (
-                date.today() + timedelta(days=dias_restantes)
+                data_atual_negocio() + timedelta(days=dias_restantes)
             )
             db.commit()
         finally:
@@ -541,7 +545,7 @@ def test_us011_prazo_alerta_e_atraso(contexto):
         definir_vencimento(dias_restantes)
         obrigacao = client.get(caminho, headers=headers(pagador)).json()[0]
         assert obrigacao["prazo_pagamento"] == (
-            date.today() + timedelta(days=dias_restantes)
+            data_atual_negocio() + timedelta(days=dias_restantes)
         ).isoformat()
         assert obrigacao["dias_ate_data_prevista"] == dias_restantes
         assert obrigacao["dias_ate_prazo"] == dias_restantes
@@ -728,7 +732,7 @@ def test_eventos_de_vencimento_e_atraso_sao_idempotentes_e_isolados(
     db = SessionLocal()
     try:
         grupo_persistido = db.get(Grupo, grupo["id"])
-        grupo_persistido.data_inicio = date.today() + timedelta(days=10)
+        grupo_persistido.data_inicio = data_atual_negocio() + timedelta(days=10)
         db.commit()
         resultado = financial_notifications.run_financial_notification_job()
         assert resultado.groups_processed == 1
@@ -737,7 +741,7 @@ def test_eventos_de_vencimento_e_atraso_sao_idempotentes_e_isolados(
             Notificacao.referencia_contextual == f"/groups/{grupo['id']}",
         )) is None
 
-        grupo_persistido.data_inicio = date.today() + timedelta(days=5)
+        grupo_persistido.data_inicio = data_atual_negocio() + timedelta(days=5)
         db.commit()
         primeira = financial_notifications.run_financial_notification_job()
         repetida = financial_notifications.run_financial_notification_job()
@@ -758,7 +762,7 @@ def test_eventos_de_vencimento_e_atraso_sao_idempotentes_e_isolados(
         assert len(entregas) == 2
         assert all(entrega.status == "SUCESSO" for entrega in entregas)
 
-        grupo_persistido.data_inicio = date.today() - timedelta(days=1)
+        grupo_persistido.data_inicio = data_atual_negocio() - timedelta(days=1)
         db.commit()
         failing_delivery = FailingEmailDelivery()
         monkeypatch.setattr(

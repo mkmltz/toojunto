@@ -516,14 +516,14 @@ evidência necessária para homologar a release em execução.
 ## Agendamento dos lembretes financeiros
 
 Para a MVP 1.0, o acionador escolhido é o `cron` do host. O job roda diariamente
-às 08:00 no fuso `America/Bahia`, em container efêmero do serviço Backend. O
+às 08:00 no fuso `America/Sao_Paulo`, em container efêmero do serviço Backend. O
 `flock` impede duas execuções simultâneas e a saída é anexada a um log dedicado.
 
 Instale somente durante uma etapa operacional autorizada, com o checkout em
 `/opt/toojunto`, adicionando ao crontab do usuário operacional:
 
 ``` cron
-CRON_TZ=America/Bahia
+CRON_TZ=America/Sao_Paulo
 0 8 * * * cd /opt/toojunto && /usr/bin/flock -n /run/lock/toojunto-financial-notifications.lock /usr/bin/docker compose --project-name toojunto --env-file production.env -f docker-compose.prod.yml run --rm --no-deps backend python -m app.jobs.financial_notifications >> /var/log/toojunto-financial-notifications.log 2>&1
 ```
 

@@ -8,6 +8,7 @@ from sqlalchemy import delete, select
 from app.auth.security import criar_token_acesso
 from app.db import SessionLocal
 from app.email import EmailDeliveryPersistenceError
+from app.groups.deadlines import data_atual_negocio
 from app.main import app
 from app.models import (
     Convite,
@@ -98,7 +99,7 @@ def criar_grupo_e_convite(gestor: Usuario, quantidade: int = 3) -> tuple[int, st
             "valor_cota": "100.00",
             "quantidade_participantes": quantidade,
             "quantidade_ciclos": quantidade,
-            "data_inicio": date.today().isoformat(),
+            "data_inicio": data_atual_negocio().isoformat(),
         },
         headers=headers(gestor),
     )

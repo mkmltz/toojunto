@@ -3,7 +3,7 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 
-FUSO_BAHIA = ZoneInfo("America/Bahia")
+FUSO_NEGOCIO = ZoneInfo("America/Sao_Paulo")
 
 
 @dataclass(frozen=True)
@@ -13,18 +13,18 @@ class PrazoPagamento:
     em_alerta: bool
 
 
-def data_atual_bahia(agora: datetime | None = None) -> date:
-    instante = agora or datetime.now(FUSO_BAHIA)
+def data_atual_negocio(agora: datetime | None = None) -> date:
+    instante = agora or datetime.now(FUSO_NEGOCIO)
     if instante.tzinfo is None:
-        instante = instante.replace(tzinfo=FUSO_BAHIA)
-    return instante.astimezone(FUSO_BAHIA).date()
+        instante = instante.replace(tzinfo=FUSO_NEGOCIO)
+    return instante.astimezone(FUSO_NEGOCIO).date()
 
 
 def calcular_prazo_pagamento(
     data_ciclo: date,
     agora: datetime | None = None,
 ) -> PrazoPagamento:
-    dias_restantes = (data_ciclo - data_atual_bahia(agora)).days
+    dias_restantes = (data_ciclo - data_atual_negocio(agora)).days
     return PrazoPagamento(
         data_vencimento=data_ciclo,
         dias_restantes=dias_restantes,

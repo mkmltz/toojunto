@@ -7,6 +7,7 @@ from sqlalchemy import delete, select
 
 from app.auth.security import criar_token_acesso, gerar_hash_senha
 from app.db import SessionLocal
+from app.groups.deadlines import data_atual_negocio
 from app.main import app
 from app.models import Convite, Grupo, Participante, Usuario
 
@@ -78,7 +79,7 @@ def criar_grupo(gestor: Usuario, nome: str = "Grupo com convite") -> dict:
             "valor_cota": "100.00",
             "quantidade_participantes": 3,
             "quantidade_ciclos": 3,
-            "data_inicio": date.today().isoformat(),
+            "data_inicio": data_atual_negocio().isoformat(),
         },
         headers=headers(gestor),
     )

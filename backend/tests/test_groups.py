@@ -13,6 +13,7 @@ from app.config import settings
 from app.db import SessionLocal, engine
 from app.groups.schemas import GrupoAtualizacao, GrupoCriacao
 from app.groups.compensation import valores_ultimo_ciclo
+from app.groups.deadlines import data_atual_negocio
 from app.groups.service import atualizar_grupo, cancelar_grupo, criar_grupo
 from app.main import app
 from app.models import (
@@ -118,7 +119,7 @@ def dados_grupo(**sobrescritas):
         "valor_cota": "200.00",
         "quantidade_participantes": 10,
         "quantidade_ciclos": 10,
-        "data_inicio": date.today().isoformat(),
+        "data_inicio": data_atual_negocio().isoformat(),
     }
     dados.update(sobrescritas)
     return dados
@@ -177,7 +178,7 @@ def test_participantes_e_ciclos_iguais_sao_aceitos(usuario):
         "total_efetivamente_transferido_ultimo_ciclo": "1844.38",
         "valor_cota_ultimo_ciclo": "204.93",
         "compensacao_somente_ultimo_ciclo": True,
-        "data_inicio": date.today().isoformat(),
+        "data_inicio": data_atual_negocio().isoformat(),
         "status": "RASCUNHO",
         "created_at": response.json()["created_at"],
     }
@@ -404,7 +405,7 @@ def test_criacao_de_grupo_com_token_invalido_retorna_401():
         {"valor_cota": "10.001"},
         {"quantidade_participantes": 1},
         {"quantidade_ciclos": 1},
-        {"data_inicio": (date.today() - timedelta(days=1)).isoformat()},
+        {"data_inicio": (data_atual_negocio() - timedelta(days=1)).isoformat()},
         {"data_inicio": "data-invalida"},
     ],
 )
@@ -422,7 +423,7 @@ def test_data_anterior_retorna_mensagem_especifica(usuario):
     response = client.post(
         "/groups",
         json=dados_grupo(
-            data_inicio=(date.today() - timedelta(days=1)).isoformat(),
+            data_inicio=(data_atual_negocio() - timedelta(days=1)).isoformat(),
         ),
         headers=cabecalho_autorizacao(usuario),
     )
@@ -442,7 +443,7 @@ def test_data_de_hoje_ou_futura_e_permitida(usuario, dias):
         "/groups",
         json=dados_grupo(
             nome=f"Grupo data {dias}",
-            data_inicio=(date.today() + timedelta(days=dias)).isoformat(),
+            data_inicio=(data_atual_negocio() + timedelta(days=dias)).isoformat(),
         ),
         headers=cabecalho_autorizacao(usuario),
     )
@@ -481,7 +482,7 @@ def test_servico_faz_rollback_quando_persistencia_falha(usuario):
         valor_cota=Decimal("200.00"),
         quantidade_participantes=10,
         quantidade_ciclos=10,
-        data_inicio=date.today(),
+        data_inicio=data_atual_negocio(),
     )
 
     with pytest.raises(RuntimeError, match="falha de persistência"):
@@ -493,7 +494,7 @@ def test_servico_faz_rollback_quando_persistencia_falha(usuario):
 
 def test_gestor_edita_campos_e_backend_recalcula_derivados(usuario):
     grupo = criar_grupo_via_api(usuario)
-    nova_data = date.today() + timedelta(days=5)
+    nova_data = data_atual_negocio() + timedelta(days=5)
 
     response = client.patch(
         f"/groups/{grupo['id']}",
@@ -689,7 +690,7 @@ def test_edicao_rejeita_nome_conflitante_e_ignora_o_proprio_grupo(usuario):
         {"valor_cota": "0"},
         {"valor_cota": "10.001"},
         {"quantidade_participantes": 1},
-        {"data_inicio": (date.today() - timedelta(days=1)).isoformat()},
+        {"data_inicio": (data_atual_negocio() - timedelta(days=1)).isoformat()},
         {"data_inicio": "data-invalida"},
         {"valor_premio": "1.00"},
         {"quantidade_ciclos": 4},
@@ -900,7 +901,7 @@ def test_atualizacao_faz_rollback_quando_persistencia_falha(usuario, monkeypatch
         valor_premio=Decimal("200.00"),
         quantidade_participantes=2,
         quantidade_ciclos=2,
-        data_inicio=date.today(),
+        data_inicio=data_atual_negocio(),
         status="RASCUNHO",
     )
     db = MagicMock()
@@ -931,7 +932,7 @@ def test_cancelamento_faz_rollback_quando_persistencia_falha(usuario, monkeypatc
         valor_premio=Decimal("200.00"),
         quantidade_participantes=2,
         quantidade_ciclos=2,
-        data_inicio=date.today(),
+        data_inicio=data_atual_negocio(),
         status="RASCUNHO",
     )
     db = MagicMock()
@@ -1738,7 +1739,7 @@ def test_data_vencida_e_ciclo_aberto_nao_concluem_recebimento(usuario):
     db = SessionLocal()
     try:
         db.get(Grupo, grupo["id"]).data_inicio = datetime.combine(
-            date.today() - timedelta(days=60), datetime.min.time()
+            data_atual_negocio() - timedelta(days=60), datetime.min.time()
         )
         db.commit()
     finally:
@@ -1763,7 +1764,7 @@ def test_data_vencida_e_ciclo_aberto_nao_concluem_recebimento(usuario):
             headers=cabecalho_autorizacao(usuario),
         )
         item = next(item for item in response.json() if item["id"] == grupo["id"])
-        assert item["data_prevista_recebimento"] < date.today().isoformat()
+        assert item["data_prevista_recebimento"] < data_atual_negocio().isoformat()
         assert item["ciclo_atual"] == 1
         assert item["situacao_recebimento"] == "ATUAL"
     finally:
@@ -1899,7 +1900,7 @@ def test_resumo_obrigacao_preserva_estados_financeiros(
     status_persistido,
     situacao_esperada,
 ):
-    inicio = date.today() + timedelta(days=30)
+    inicio = data_atual_negocio() + timedelta(days=30)
     grupo = _grupo_ativo_duas_pessoas(
         usuario, outro_usuario, f"Obrigacao {situacao_esperada}", inicio
     )
@@ -1938,12 +1939,12 @@ def test_resumo_obrigacao_preserva_precedencia_na_data_vencida(
 ):
     grupo = _grupo_ativo_duas_pessoas(
         usuario, outro_usuario, f"Obrigacao vencida {situacao_esperada}",
-        date.today() + timedelta(days=30),
+        data_atual_negocio() + timedelta(days=30),
     )
     db = SessionLocal()
     try:
         db.get(Grupo, grupo["id"]).data_inicio = datetime.combine(
-            date.today() - timedelta(days=1), datetime.min.time()
+            data_atual_negocio() - timedelta(days=1), datetime.min.time()
         )
         db.commit()
     finally:
@@ -1967,7 +1968,7 @@ def test_resumo_obrigacao_preserva_precedencia_na_data_vencida(
 def test_data_do_ciclo_futura_e_o_proprio_prazo_e_permanece_pendente(
     usuario, outro_usuario,
 ):
-    inicio = date.today() + timedelta(days=2)
+    inicio = data_atual_negocio() + timedelta(days=2)
     grupo = _grupo_ativo_duas_pessoas(
         usuario, outro_usuario, "Prazo vencido sem atraso", inicio
     )
@@ -1986,7 +1987,7 @@ def test_data_do_ciclo_futura_e_o_proprio_prazo_e_permanece_pendente(
 def test_contemplado_atual_nao_possui_obrigacao_propria(usuario, outro_usuario):
     grupo = _grupo_ativo_duas_pessoas(
         usuario, outro_usuario, "Contemplado sem obrigacao",
-        date.today() + timedelta(days=30),
+        data_atual_negocio() + timedelta(days=30),
     )
 
     response = client.get(
@@ -2033,7 +2034,7 @@ def test_resumo_usa_valor_individual_oficial_no_ultimo_ciclo(
 ):
     grupo = _grupo_ativo_duas_pessoas(
         usuario, outro_usuario, f"Ultimo ciclo {modelo}",
-        date.today() + timedelta(days=30),
+        data_atual_negocio() + timedelta(days=30),
     )
     db = SessionLocal()
     try:
@@ -2098,7 +2099,7 @@ def test_resumo_e_endpoint_de_pagamentos_sao_consistentes(
 ):
     grupo = _grupo_ativo_duas_pessoas(
         usuario, outro_usuario, "Contratos financeiros consistentes",
-        date.today() + timedelta(days=30),
+        data_atual_negocio() + timedelta(days=30),
     )
     _criar_pagamento_teste(
         grupo["id"], usuario.id, outro_usuario.id,
@@ -2150,12 +2151,12 @@ def test_resumo_expoe_contagem_e_alerta_calculados_pelo_backend(
         usuario,
         outro_usuario,
         f"Prazo do resumo {dias_restantes}",
-        date.today() + timedelta(days=30),
+        data_atual_negocio() + timedelta(days=30),
     )
     db = SessionLocal()
     try:
         db.get(Grupo, grupo["id"]).data_inicio = datetime.combine(
-            date.today() + timedelta(days=dias_restantes),
+            data_atual_negocio() + timedelta(days=dias_restantes),
             datetime.min.time(),
         )
         db.commit()
@@ -2191,7 +2192,7 @@ def test_alerta_do_resumo_respeita_estado_persistido_do_pagamento(
         usuario,
         outro_usuario,
         f"Alerta por status {status_pagamento}",
-        date.today() + timedelta(days=5),
+        data_atual_negocio() + timedelta(days=5),
     )
     _criar_pagamento_teste(
         grupo["id"], usuario.id, outro_usuario.id, status_pagamento

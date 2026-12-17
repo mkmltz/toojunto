@@ -51,7 +51,7 @@ from .compensation import (
     TAXA_ANUAL_COMPENSACAO,
     valores_ultimo_ciclo,
 )
-from .deadlines import calcular_prazo_pagamento, data_atual_bahia
+from .deadlines import calcular_prazo_pagamento, data_atual_negocio
 
 
 def _normalizar_nome_grupo(nome: str) -> str:
@@ -693,7 +693,7 @@ def notificar_pendencias_financeiras(
     )
     usuarios = {usuario.id: usuario for _, usuario in integrantes}
     notificacoes = []
-    data_local = data_atual_bahia()
+    data_local = data_atual_negocio()
     for obrigacao in obrigacoes:
         if obrigacao.pagamento_id is not None:
             db.expire_all()

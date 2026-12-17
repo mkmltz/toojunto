@@ -4,6 +4,8 @@ from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .deadlines import data_atual_negocio
+
 
 class GrupoCriacao(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -25,7 +27,7 @@ class GrupoCriacao(BaseModel):
     @field_validator("data_inicio")
     @classmethod
     def validar_data_inicio(cls, data_inicio: date) -> date:
-        if data_inicio < date.today():
+        if data_inicio < data_atual_negocio():
             raise ValueError(
                 "A data de início do grupo não pode ser menor que a data de hoje."
             )
@@ -72,7 +74,7 @@ class GrupoAtualizacao(BaseModel):
     def validar_data_inicio(cls, data_inicio: date | None) -> date:
         if data_inicio is None:
             raise ValueError("A data de início não pode ser nula.")
-        if data_inicio < date.today():
+        if data_inicio < data_atual_negocio():
             raise ValueError(
                 "A data de início do grupo não pode ser menor que a data de hoje."
             )
