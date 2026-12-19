@@ -1697,7 +1697,7 @@ describe("US-006", () => {
     render(<App />);
     window.history.replaceState({}, "", "/");
     fireEvent(window, new PopStateEvent("popstate"));
-    expect(await screen.findByRole("heading", { name: "Bem-vindo ao toojunto" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Você reúne as pessoas/ })).toBeInTheDocument();
 
     await act(async () => { resolver(resposta(conviteRecebido)); });
 

@@ -10,6 +10,7 @@ import { HomePage, type FiltroGrupos } from "./pages/HomePage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { InvitePage } from "./pages/InvitePage";
 import { LoginPage } from "./pages/LoginPage";
+import { LandingPage } from "./pages/LandingPage";
 import { NotificationsPage } from "./pages/NotificationsPage";
 import { PixPage } from "./pages/PixPage";
 import { RegisterPage } from "./pages/RegisterPage";
@@ -24,7 +25,7 @@ import type { NotificationItem } from "./types/notifications";
 
 const CHAVE_TOKEN = "toojunto_access_token";
 const CHAVE_GRUPO = "toojunto_selected_group_id";
-type Tela = "login" | "cadastro" | "home" | "historico" | "criar-grupo" | "grupo-criado" | "detalhes" | "editar-grupo" | "convite" | "notificacoes" | "pix";
+type Tela = "landing" | "login" | "cadastro" | "home" | "historico" | "criar-grupo" | "grupo-criado" | "detalhes" | "editar-grupo" | "convite" | "notificacoes" | "pix";
 type OrigemDetalhes = "home" | "historico";
 
 function extrairTokenConvite(pathname: string): string | null {
@@ -63,7 +64,7 @@ function mensagemDeErroGrupo(error: unknown) {
 export default function App() {
   const [conviteToken, setConviteToken] = useState<string | null>(() => extrairTokenConvite(window.location.pathname));
   const conviteTokenAtual = useRef(conviteToken);
-  const [tela, setTela] = useState<Tela>(() => conviteToken ? "convite" : "login");
+  const [tela, setTela] = useState<Tela>(() => conviteToken ? "convite" : window.location.pathname === "/login" ? "login" : window.location.pathname === "/cadastro" ? "cadastro" : "landing");
   const [usuario, setUsuario] = useState<Usuario | null>(null);
   const [grupos, setGrupos] = useState<GrupoLista[]>([]);
   const [filtroGrupos, setFiltroGrupos] = useState<FiltroGrupos>("todos");
@@ -200,7 +201,7 @@ export default function App() {
       setErroConvite("");
       setConviteIndisponivel(false);
       setAceitandoConvite(false);
-      setTela(token ? "convite" : usuario ? "home" : "login");
+      setTela(token ? "convite" : usuario ? "home" : window.location.pathname === "/login" ? "login" : window.location.pathname === "/cadastro" ? "cadastro" : "landing");
     }
     window.addEventListener("popstate", sincronizarComUrl);
     return () => window.removeEventListener("popstate", sincronizarComUrl);
@@ -669,6 +670,13 @@ export default function App() {
 
   function sair() { encerrarSessao("Você saiu da sua conta."); }
 
+  function abrirAcesso(destino: "login" | "cadastro") {
+    setAviso("");
+    if (!conviteToken) window.history.pushState({}, "", destino === "login" ? "/login" : "/cadastro");
+    setTela(destino);
+    window.scrollTo({ top: 0 });
+  }
+
   function areaAutenticada(content: ReactNode) {
     const ativo = tela === "home" ? "grupos"
       : tela === "historico" ? "historico"
@@ -684,6 +692,7 @@ export default function App() {
   }
 
   if (carregandoSessao) return <main className="loading-screen">Carregando toojunto...</main>;
+  if (!usuario && tela === "landing") return <LandingPage onEntrar={() => abrirAcesso("login")} onCadastrar={() => abrirAcesso("cadastro")} />;
   if (tela === "convite" && conviteToken) return <InvitePage convite={convitePublico} aceite={aceiteConvite} recusa={recusaConvite} carregando={carregandoConvite} processando={aceitandoConvite} erro={erroConvite} autenticado={Boolean(usuario)} indisponivel={conviteIndisponivel} onEntrar={entrarNoGrupoPeloConvite} onRecusar={recusarParticipacaoPeloConvite} onAgoraNao={abandonarConvite} onTentarNovamente={() => setTentativaConvite((tentativa) => tentativa + 1)} onVerGrupo={verGrupoAceito} />;
   if (usuario && tela === "notificacoes") return areaAutenticada(<NotificationsPage nomeUsuario={usuario.nome} notificacoes={notificacoes} carregando={carregandoNotificacoes} lendoId={lendoNotificacaoId} erro={erroNotificacoes} onVoltar={voltarParaHome} onTentarNovamente={carregarNotificacoes} onSelecionar={selecionarNotificacao} />);
   if (usuario && tela === "pix") return areaAutenticada(<PixPage nomeUsuario={usuario.nome} chavePix={chavePix} carregando={carregandoPix} salvando={salvandoPix} erro={erroPix} sucesso={sucessoPix} onVoltar={voltarParaHome} onTentarNovamente={carregarChavePix} onSalvar={salvarChavePix} />);
@@ -693,5 +702,5 @@ export default function App() {
   if (usuario && tela === "detalhes" && grupoSelecionado) return areaAutenticada(<GroupDetailsPage nomeUsuario={usuario.nome} usuarioId={usuario.id} grupo={grupoSelecionado} aviso={avisoGrupo} carregando={enviando} onVoltar={voltarDosDetalhes} rotuloVoltar={origemDetalhes === "historico" ? "o Histórico" : "Meus Grupos"} onEditar={() => { setAvisoGrupo(""); setTela("editar-grupo"); }} onCancelar={cancelarGrupoSelecionado} onObterConvite={obterConviteSelecionado} onPrepararSorteio={prepararSorteioSelecionado} onRealizarSorteio={realizarSorteioSelecionado} onSessaoExpirada={() => encerrarSessao("Sua sessão terminou. Entre novamente para continuar.")} />);
   if (usuario && tela === "historico") return areaAutenticada(<HistoryPage nomeUsuario={usuario.nome} grupos={grupos} carregando={carregandoLista} erro={erroLista} onAbrirGrupo={abrirGrupo} onRecarregar={() => carregarGrupos("historico")} onVoltar={voltarParaHome} />);
   if (usuario) return areaAutenticada(<HomePage usuario={usuario} grupos={grupos} carregando={carregandoLista} erro={erroLista || avisoGrupo} filtro={filtroGrupos} onAlterarFiltro={setFiltroGrupos} onAbrirGrupo={abrirGrupo} onRecarregar={() => carregarGrupos("acompanhamento")} />);
-  return <AuthLayout>{tela === "login" ? <LoginPage aviso={aviso} carregando={enviando} onEntrar={entrar} onCadastrar={() => { setAviso(""); setTela("cadastro"); }} onVoltarConvite={conviteToken ? () => setTela("convite") : undefined} /> : <RegisterPage carregando={enviando} onVoltar={() => setTela("login")} onCadastrar={cadastrar} />}</AuthLayout>;
+  return <AuthLayout>{tela === "login" ? <LoginPage aviso={aviso} carregando={enviando} onEntrar={entrar} onCadastrar={() => abrirAcesso("cadastro")} onVoltarConvite={conviteToken ? () => setTela("convite") : undefined} /> : <RegisterPage carregando={enviando} onVoltar={() => abrirAcesso("login")} onCadastrar={cadastrar} />}</AuthLayout>;
 }
