@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:landing": "tsc && vite build --config vite.landing.config.ts",
+    "package:landing": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-landing.ps1",
     "test": "vitest"
   },
   "dependencies": {

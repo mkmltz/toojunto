@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import App from "./App";
+import { LandingSite, resolveLandingConfig } from "./LandingSite";
 
 describe("TASK-063 — landing page oficial", () => {
   afterEach(cleanup);
@@ -11,7 +11,7 @@ describe("TASK-063 — landing page oficial", () => {
   });
 
   it("renderiza o conteúdo homologado e as 12 dúvidas sem referência pública a MVP", async () => {
-    render(<App />);
+    render(<LandingSite />);
     expect(await screen.findByRole("heading", { name: /Você reúne as pessoas/ })).toBeInTheDocument();
     expect(screen.getByText("R$ 2.000,00")).toBeInTheDocument();
     expect(screen.getAllByText(/R\$ 1\.800,00/).length).toBeGreaterThan(0);
@@ -20,7 +20,7 @@ describe("TASK-063 — landing page oficial", () => {
   });
 
   it("abre e recolhe uma resposta do FAQ", async () => {
-    render(<App />);
+    render(<LandingSite />);
     const pergunta = await screen.findByText("O que é o toojunto?");
     const details = pergunta.closest("details")!;
     expect(details).not.toHaveAttribute("open");
@@ -31,7 +31,7 @@ describe("TASK-063 — landing page oficial", () => {
   });
 
   it("apresenta taxas, totais, fontes e ressalvas do comparativo homologado", async () => {
-    const { container } = render(<App />);
+    const { container } = render(<LandingSite />);
     await screen.findByRole("heading", { name: "Quanto custa a antecipação?" });
     expect(screen.getByText("Sem juros bancários · 9 contribuições somam até R$ 1.804,94")).toBeInTheDocument();
     expect(screen.getByText("1,95% ao mês · total R$ 1.980,02")).toBeInTheDocument();
@@ -46,19 +46,23 @@ describe("TASK-063 — landing page oficial", () => {
     expect(screen.getByText(/corresponde à compensação proporcional do último contemplado, não a juros bancários/)).toBeInTheDocument();
   });
 
-  it("integra os botões aos fluxos reais de login e cadastro", async () => {
-    render(<App />);
+  it("mantém os CTAs no site durante o pré-lançamento", async () => {
+    render(<LandingSite config={{ mode: "prelaunch", appUrl: "https://app.toojunto.com.br" }} />);
     fireEvent.click(await screen.findByRole("button", { name: "Entrar" }));
-    expect(screen.getByRole("heading", { name: "Bem-vindo ao toojunto" })).toBeInTheDocument();
-    expect(window.location.pathname).toBe("/login");
+    expect(screen.getByRole("status")).toHaveTextContent("O aplicativo estará disponível em breve");
+    expect(window.location.pathname).toBe("/");
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Criar minha conta" }));
-    expect(screen.getByRole("heading", { name: "Criar sua conta" })).toBeInTheDocument();
-    expect(window.location.pathname).toBe("/cadastro");
+  it("aceita somente o domínio de produção aprovado no modo comercial", () => {
+    expect(resolveLandingConfig({ VITE_LANDING_MODE: "production", VITE_LANDING_APP_URL: "https://app.toojunto.com.br/" })).toEqual({
+      mode: "production",
+      appUrl: "https://app.toojunto.com.br",
+    });
+    expect(() => resolveLandingConfig({ VITE_LANDING_MODE: "production", VITE_LANDING_APP_URL: "https://toojunto.com" })).toThrow(/app\.toojunto\.com\.br/);
   });
 
   it("navega pelo menu e alterna a demonstração acessível do gestor", async () => {
-    render(<App />);
+    render(<LandingSite />);
     const nav = await screen.findByRole("navigation", { name: "Navegação principal" });
     expect(within(nav).getByRole("link", { name: "Como funciona" })).toHaveAttribute("href", "#como-funciona");
     expect(screen.getByText("Cota do ciclo")).toBeInTheDocument();

@@ -21,3 +21,5 @@ temp/
 htmlcov/
 .DS_Store
 /artifacts/
+
+/frontend/dist-landing/
