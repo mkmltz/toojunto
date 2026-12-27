@@ -44,5 +44,6 @@ export function LoginPage({ aviso, carregando, onCadastrar, onEntrar, onVoltarCo
       <button className="btn btn-primary" type="submit" disabled={carregando}>{carregando ? "Entrando..." : "Entrar"}</button>
       <button className="btn btn-secondary" type="button" onClick={onCadastrar}>Criar minha conta</button>
     </form>
+    <p className="center small">toojunto MVP 1.0</p>
   </div>;
 }

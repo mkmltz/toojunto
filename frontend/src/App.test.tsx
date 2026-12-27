@@ -87,12 +87,20 @@ describe("US-003.1 e US-004", () => {
   it("não mostra navegação autenticada no login nem no cadastro", async () => {
     render(<App />);
     await screen.findByRole("heading", { name: "Bem-vindo ao toojunto" });
-    expect(screen.queryByText(/toojunto MVP/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Navegação autenticada" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Criar minha conta" }));
     expect(screen.getByRole("heading", { name: "Criar sua conta" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Navegação autenticada" })).not.toBeInTheDocument();
+  });
+
+  it("mostra a identificação do MVP logo após o formulário de login", async () => {
+    render(<App />);
+    const identificacao = await screen.findByText("toojunto MVP 1.0", { exact: true });
+    const formulario = screen.getByRole("button", { name: "Entrar" }).closest("form");
+    expect(identificacao).toBeVisible();
+    expect(identificacao).toHaveClass("center", "small");
+    expect(identificacao.previousElementSibling).toBe(formulario);
   });
 
   it("carrega Meus Grupos com dados simples de gestor e participante", async () => {
