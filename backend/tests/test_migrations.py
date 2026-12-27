@@ -60,6 +60,9 @@ EXPECTED_TABLES = {
     "participantes",
     "recusas_convite",
     "usuarios",
+    "password_reset_tokens",
+    "password_recovery_jobs",
+    "password_recovery_limits",
 }
 
 
@@ -69,13 +72,13 @@ def test_alembic_has_single_head_with_compensation_revision():
     revisions = list(scripts.walk_revisions())
 
     assert Path(scripts.dir).resolve() == BACKEND_ROOT / "migrations"
-    assert len(revisions) == 7
-    assert revisions[0].revision == "d2f7a4c9e1b6"
-    assert revisions[0].down_revision == "b9d4f2a6c8e1"
-    assert revisions[1].revision == "b9d4f2a6c8e1"
+    assert len(revisions) == 8
+    assert revisions[0].revision == "f066be020001"
+    assert revisions[0].down_revision == "d2f7a4c9e1b6"
+    assert revisions[1].down_revision == "b9d4f2a6c8e1"
     assert revisions[-1].revision == "9b2f1c4d7e6a"
     assert revisions[-1].down_revision is None
-    assert scripts.get_heads() == ["d2f7a4c9e1b6"]
+    assert scripts.get_heads() == ["f066be020001"]
 
 
 def test_financial_idempotency_migration_is_additive_and_symmetric():

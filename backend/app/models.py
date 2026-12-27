@@ -4,6 +4,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
@@ -22,10 +23,40 @@ class Usuario(Base):
     telefone: Mapped[str | None] = mapped_column(String(30), nullable=True)
     chave_pix: Mapped[str | None] = mapped_column(String(255), nullable=True)
     senha_hash: Mapped[str] = mapped_column(String(255))
+    auth_version: Mapped[int] = mapped_column(Integer, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     notificacoes: Mapped[list["Notificacao"]] = relationship(
         back_populates="destinatario"
     )
+
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    invalidated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PasswordRecoveryJob(Base):
+    __tablename__ = "password_recovery_jobs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(16), index=True)
+    attempts: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PasswordRecoveryLimit(Base):
+    __tablename__ = "password_recovery_limits"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
 
 class Grupo(Base):
     __tablename__ = "grupos"
@@ -162,6 +193,9 @@ class Contemplacao(Base):
 
 class Notificacao(Base):
     __tablename__ = "notificacoes"
+    __table_args__ = (
+        Index("uq_notificacoes_chave_idempotencia", "chave_idempotencia", unique=True),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     usuario_id: Mapped[int] = mapped_column(
         ForeignKey("usuarios.id"), index=True
@@ -173,7 +207,7 @@ class Notificacao(Base):
         String(255), nullable=True
     )
     chave_idempotencia: Mapped[str | None] = mapped_column(
-        String(255), nullable=True, unique=True
+        String(255), nullable=True
     )
     status: Mapped[str] = mapped_column(String(30), default="NAO_LIDA")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
@@ -185,6 +219,9 @@ class Notificacao(Base):
 
 class EntregaEmail(Base):
     __tablename__ = "entregas_email"
+    __table_args__ = (
+        Index("uq_entregas_email_chave_idempotencia", "chave_idempotencia", unique=True),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     notificacao_id: Mapped[int | None] = mapped_column(
         ForeignKey("notificacoes.id"), nullable=True, index=True
@@ -192,7 +229,7 @@ class EntregaEmail(Base):
     destinatario: Mapped[str] = mapped_column(String(255))
     evento: Mapped[str] = mapped_column(String(80))
     chave_idempotencia: Mapped[str | None] = mapped_column(
-        String(255), nullable=True, unique=True
+        String(255), nullable=True
     )
     status: Mapped[str] = mapped_column(String(30))
     tentativas: Mapped[int] = mapped_column(Integer, default=1)

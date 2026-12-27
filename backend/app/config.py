@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
@@ -26,6 +26,24 @@ class Settings(BaseSettings):
     allowed_hosts: str = ""
     enable_api_docs: bool | None = None
     public_app_url: str | None = None
+    password_recovery_secret: SecretStr | None = None
+    forwarded_allow_ips: str = "127.0.0.1"
+    recovery_ip_limit: int = Field(default=5, gt=0)
+    recovery_account_limit: int = Field(default=3, gt=0)
+    reset_attempt_limit: int = Field(default=10, gt=0)
+    recovery_ip_window: int = Field(default=900, gt=0)
+    recovery_account_window: int = Field(default=3600, gt=0)
+    reset_attempt_window: int = Field(default=900, gt=0)
+    recovery_worker_enabled: bool = False
+    recovery_poll_seconds: float = Field(default=5, gt=0)
+    recovery_batch_size: int = Field(default=20, ge=1, le=500)
+    recovery_max_attempts: int = Field(default=3, ge=1, le=10)
+    recovery_retry_seconds: int = Field(default=30, ge=1, le=300)
+    recovery_max_age_seconds: int = Field(default=900, ge=120, le=1800)
+    recovery_lease_seconds: int = Field(default=120, ge=60, le=120)
+    recovery_cleanup_seconds: int = Field(default=3600, gt=0)
+    recovery_cleanup_batch: int = Field(default=100, ge=1, le=1000)
+    recovery_job_retention_days: int = Field(default=30, ge=1)
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_username: str | None = None
@@ -36,10 +54,16 @@ class Settings(BaseSettings):
     smtp_timeout_seconds: float = 10.0
     financial_notifications_enabled: bool = True
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
 
     @model_validator(mode="after")
     def apply_environment_policy(self) -> "Settings":
+        if self.password_recovery_secret is not None:
+            secret = self.password_recovery_secret.get_secret_value()
+            if len(secret) < 32 or secret in {self.jwt_secret, DEVELOPMENT_JWT_SECRET}:
+                raise ValueError("PASSWORD_RECOVERY_SECRET must be a separate secret of at least 32 characters")
+            if "*" in _split_csv(self.forwarded_allow_ips):
+                raise ValueError("FORWARDED_ALLOW_IPS must name trusted proxies explicitly")
         if self.app_env == "development":
             self.database_url = self.database_url or DEVELOPMENT_DATABASE_URL
             self.jwt_secret = self.jwt_secret or DEVELOPMENT_JWT_SECRET

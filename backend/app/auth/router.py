@@ -116,7 +116,7 @@ def login(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    token = criar_token_acesso(usuario.id)
+    token = criar_token_acesso(usuario.id, usuario.auth_version)
 
     return {
         "access_token": token,

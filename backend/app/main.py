@@ -5,6 +5,7 @@ from sqlalchemy import text
 
 from . import models  # noqa: F401
 from .auth.router import router as auth_router
+from .auth.recovery_router import router as recovery_router
 from .config import Settings, settings
 from .db import engine
 from .groups.router import router as groups_router
@@ -35,6 +36,7 @@ def create_app(app_settings: Settings = settings) -> FastAPI:
         allowed_hosts=app_settings.allowed_hosts_list,
     )
     application.include_router(auth_router)
+    application.include_router(recovery_router)
     application.include_router(groups_router)
     application.include_router(invites_router)
     application.include_router(notifications_router)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AuthLayout } from "./components/AuthLayout";
 import { AuthenticatedBottomNav } from "./components/AuthenticatedBottomNav";
 import { NotificationNavigationProvider } from "./components/AppShell";
@@ -10,6 +10,7 @@ import { HomePage, type FiltroGrupos } from "./pages/HomePage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { InvitePage } from "./pages/InvitePage";
 import { LoginPage } from "./pages/LoginPage";
+import { PasswordRecoveryPage, type RecoveryPath } from "./pages/PasswordRecoveryPage";
 import { NotificationsPage } from "./pages/NotificationsPage";
 import { PixPage } from "./pages/PixPage";
 import { RegisterPage } from "./pages/RegisterPage";
@@ -26,6 +27,11 @@ const CHAVE_TOKEN = "toojunto_access_token";
 const CHAVE_GRUPO = "toojunto_selected_group_id";
 type Tela = "login" | "cadastro" | "home" | "historico" | "criar-grupo" | "grupo-criado" | "detalhes" | "editar-grupo" | "convite" | "notificacoes" | "pix";
 type OrigemDetalhes = "home" | "historico";
+
+function recoveryRoute() {
+  const path = window.location.pathname.replace(/\/$/, "");
+  return path === "/forgot-password" || path === "/reset-password" ? path : null;
+}
 
 function extrairTokenConvite(pathname: string): string | null {
   const correspondencia = pathname.match(/^\/invites\/([^/]+)\/?$/);
@@ -61,9 +67,15 @@ function mensagemDeErroGrupo(error: unknown) {
 }
 
 export default function App() {
+  const [recoveryPath, setRecoveryPath] = useState(recoveryRoute);
+  const [resetToken, setResetToken] = useState<string | null>(null);
+  const [recoveryEntry, setRecoveryEntry] = useState(0);
+  const capturedInitialRoute = useRef(false);
+  const inRecovery = recoveryPath !== null;
   const [conviteToken, setConviteToken] = useState<string | null>(() => extrairTokenConvite(window.location.pathname));
   const conviteTokenAtual = useRef(conviteToken);
-  const [tela, setTela] = useState<Tela>(() => conviteToken ? "convite" : "login");
+  const [tela, setTela] = useState<Tela>(() => conviteToken ? "convite" :
+    /^\/cadastro\/?$/.test(window.location.pathname) ? "cadastro" : "login");
   const [usuario, setUsuario] = useState<Usuario | null>(null);
   const [grupos, setGrupos] = useState<GrupoLista[]>([]);
   const [filtroGrupos, setFiltroGrupos] = useState<FiltroGrupos>("todos");
@@ -123,12 +135,75 @@ export default function App() {
     setAviso(mensagem);
   }
 
+  useLayoutEffect(() => {
+    function capture() {
+      const path = recoveryRoute();
+      let token = null;
+      if (path === "/reset-password") {
+        const fragment = window.location.hash;
+        if (fragment || window.location.search) {
+          window.history.replaceState(null, "", window.location.pathname);
+        }
+        token = /^#token=([A-Za-z0-9_-]{43})$/.exec(fragment)?.[1] ?? null;
+      }
+      setResetToken(token);
+      setRecoveryPath(path);
+      setRecoveryEntry((entry) => entry + 1);
+    }
+    function handleHash() {
+      if (recoveryRoute() === "/reset-password" && window.location.hash) capture();
+    }
+    if (!capturedInitialRoute.current) {
+      capturedInitialRoute.current = true;
+      capture();
+    }
+    window.addEventListener("popstate", capture);
+    window.addEventListener("hashchange", handleHash);
+    function forgetOnPageHide() {
+      setResetToken(null);
+      setRecoveryEntry((entry) => entry + 1);
+    }
+    window.addEventListener("pagehide", forgetOnPageHide);
+    return () => {
+      window.removeEventListener("popstate", capture);
+      window.removeEventListener("hashchange", handleHash);
+      window.removeEventListener("pagehide", forgetOnPageHide);
+    };
+  }, []);
+
+  function navigateRecovery(path: RecoveryPath) {
+    if (window.location.pathname !== path) window.history.pushState(null, "", path);
+    setResetToken(null);
+    setRecoveryEntry((entry) => entry + 1);
+    setRecoveryPath(path === "/login" ? null : path);
+    if (path === "/login") {
+      conviteTokenAtual.current = null;
+      setConviteToken(null);
+      setTela("login");
+      setAviso("");
+    }
+  }
+
+  function navigateAuthScreen(screen: "login" | "cadastro", replace = false) {
+    if (!conviteToken) {
+      const path = screen === "login" ? "/login" : "/cadastro";
+      if (window.location.pathname !== path) {
+        if (replace) window.history.replaceState(null, "", path);
+        else window.history.pushState(null, "", path);
+      }
+    }
+    setTela(screen);
+  }
+
   useEffect(() => {
+    if (inRecovery) { setCarregandoSessao(false); return; }
     const token = localStorage.getItem(CHAVE_TOKEN);
     if (!token) { setCarregandoSessao(false); return; }
+    let ativo = true;
     async function restaurar() {
       try {
         const usuarioAtual = await buscarUsuarioAtual(token!);
+        if (!ativo || localStorage.getItem(CHAVE_TOKEN) !== token) return;
         if (conviteToken) {
           setUsuario(usuarioAtual);
           setTela("convite");
@@ -138,9 +213,11 @@ export default function App() {
         if (grupoId) {
           try {
             const grupo = await buscarGrupo(grupoId, token!);
+            if (!ativo || localStorage.getItem(CHAVE_TOKEN) !== token) return;
             setGrupoSelecionado(grupo);
             setTela("detalhes");
           } catch (error) {
+            if (!ativo) return;
             if (error instanceof ApiError && error.status === 401) throw error;
             localStorage.removeItem(CHAVE_GRUPO);
             setAvisoGrupo(error instanceof ApiError && error.status === 404 ? "O grupo selecionado não está mais disponível." : "Não foi possível reabrir o grupo.");
@@ -151,6 +228,7 @@ export default function App() {
         }
         setUsuario(usuarioAtual);
       } catch (error) {
+        if (!ativo) return;
         if (error instanceof ApiError && error.status === 401) {
           if (conviteToken) {
             localStorage.removeItem(CHAVE_TOKEN);
@@ -162,11 +240,12 @@ export default function App() {
           }
         }
       } finally {
-        setCarregandoSessao(false);
+        if (ativo) setCarregandoSessao(false);
       }
     }
     restaurar();
-  }, []);
+    return () => { ativo = false; };
+  }, [inRecovery]);
 
   useEffect(() => {
     if (!conviteToken) return;
@@ -200,7 +279,8 @@ export default function App() {
       setErroConvite("");
       setConviteIndisponivel(false);
       setAceitandoConvite(false);
-      setTela(token ? "convite" : usuario ? "home" : "login");
+      setTela(token ? "convite" : usuario ? "home" :
+        /^\/cadastro\/?$/.test(window.location.pathname) ? "cadastro" : "login");
     }
     window.addEventListener("popstate", sincronizarComUrl);
     return () => window.removeEventListener("popstate", sincronizarComUrl);
@@ -359,7 +439,7 @@ export default function App() {
     try {
       await cadastrarUsuario(dados);
       setAviso("Conta criada com sucesso. Agora entre para continuar.");
-      setTela("login");
+      navigateAuthScreen("login", true);
     } catch (error) { throw new Error(mensagemDeErro(error)); }
     finally { setEnviando(false); }
   }
@@ -683,6 +763,10 @@ export default function App() {
     }}><div className="authenticated-area">{content}<AuthenticatedBottomNav ativo={ativo} onAbrirGrupos={abrirMeusGrupos} onCriarGrupo={abrirCriacaoGrupo} onAbrirHistorico={abrirHistorico} onAbrirChavePix={abrirChavePix} /></div></NotificationNavigationProvider>;
   }
 
+  if (recoveryPath) return <AuthLayout><PasswordRecoveryPage key={recoveryEntry}
+    reset={recoveryPath === "/reset-password"} token={resetToken}
+    navigate={navigateRecovery} clearToken={() => setResetToken(null)}
+    onSuccess={() => encerrarSessao("")} /></AuthLayout>;
   if (carregandoSessao) return <main className="loading-screen">Carregando toojunto...</main>;
   if (tela === "convite" && conviteToken) return <InvitePage convite={convitePublico} aceite={aceiteConvite} recusa={recusaConvite} carregando={carregandoConvite} processando={aceitandoConvite} erro={erroConvite} autenticado={Boolean(usuario)} indisponivel={conviteIndisponivel} onEntrar={entrarNoGrupoPeloConvite} onRecusar={recusarParticipacaoPeloConvite} onAgoraNao={abandonarConvite} onTentarNovamente={() => setTentativaConvite((tentativa) => tentativa + 1)} onVerGrupo={verGrupoAceito} />;
   if (usuario && tela === "notificacoes") return areaAutenticada(<NotificationsPage nomeUsuario={usuario.nome} notificacoes={notificacoes} carregando={carregandoNotificacoes} lendoId={lendoNotificacaoId} erro={erroNotificacoes} onVoltar={voltarParaHome} onTentarNovamente={carregarNotificacoes} onSelecionar={selecionarNotificacao} />);
@@ -693,5 +777,5 @@ export default function App() {
   if (usuario && tela === "detalhes" && grupoSelecionado) return areaAutenticada(<GroupDetailsPage nomeUsuario={usuario.nome} usuarioId={usuario.id} grupo={grupoSelecionado} aviso={avisoGrupo} carregando={enviando} onVoltar={voltarDosDetalhes} rotuloVoltar={origemDetalhes === "historico" ? "o Histórico" : "Meus Grupos"} onEditar={() => { setAvisoGrupo(""); setTela("editar-grupo"); }} onCancelar={cancelarGrupoSelecionado} onObterConvite={obterConviteSelecionado} onPrepararSorteio={prepararSorteioSelecionado} onRealizarSorteio={realizarSorteioSelecionado} onSessaoExpirada={() => encerrarSessao("Sua sessão terminou. Entre novamente para continuar.")} />);
   if (usuario && tela === "historico") return areaAutenticada(<HistoryPage nomeUsuario={usuario.nome} grupos={grupos} carregando={carregandoLista} erro={erroLista} onAbrirGrupo={abrirGrupo} onRecarregar={() => carregarGrupos("historico")} onVoltar={voltarParaHome} />);
   if (usuario) return areaAutenticada(<HomePage usuario={usuario} grupos={grupos} carregando={carregandoLista} erro={erroLista || avisoGrupo} filtro={filtroGrupos} onAlterarFiltro={setFiltroGrupos} onAbrirGrupo={abrirGrupo} onRecarregar={() => carregarGrupos("acompanhamento")} />);
-  return <AuthLayout>{tela === "login" ? <LoginPage aviso={aviso} carregando={enviando} onEntrar={entrar} onCadastrar={() => { setAviso(""); setTela("cadastro"); }} onVoltarConvite={conviteToken ? () => setTela("convite") : undefined} /> : <RegisterPage carregando={enviando} onVoltar={() => setTela("login")} onCadastrar={cadastrar} />}</AuthLayout>;
+  return <AuthLayout>{tela === "login" ? <LoginPage aviso={aviso} carregando={enviando} onEntrar={entrar} onCadastrar={() => { setAviso(""); navigateAuthScreen("cadastro"); }} onRecuperarSenha={() => navigateRecovery("/forgot-password")} onVoltarConvite={conviteToken ? () => setTela("convite") : undefined} /> : <RegisterPage carregando={enviando} onVoltar={() => navigateAuthScreen("login")} onCadastrar={cadastrar} />}</AuthLayout>;
 }

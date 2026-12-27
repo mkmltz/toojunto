@@ -20,10 +20,10 @@ services:
       - toojunto_internal
 
   backend:
-    build:
+    build: &backend_build
       context: ./backend
       dockerfile: Dockerfile
-    environment:
+    environment: &backend_environment
       APP_ENV: production
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
@@ -31,6 +31,14 @@ services:
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:?ALLOWED_HOSTS is required}
       ENABLE_API_DOCS: ${ENABLE_API_DOCS:-false}
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:-}
+      PASSWORD_RECOVERY_SECRET: ${PASSWORD_RECOVERY_SECRET:-}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+      RECOVERY_IP_LIMIT: ${RECOVERY_IP_LIMIT:-5}
+      RECOVERY_ACCOUNT_LIMIT: ${RECOVERY_ACCOUNT_LIMIT:-3}
+      RESET_ATTEMPT_LIMIT: ${RESET_ATTEMPT_LIMIT:-10}
+      RECOVERY_IP_WINDOW: ${RECOVERY_IP_WINDOW:-900}
+      RECOVERY_ACCOUNT_WINDOW: ${RECOVERY_ACCOUNT_WINDOW:-3600}
+      RESET_ATTEMPT_WINDOW: ${RESET_ATTEMPT_WINDOW:-900}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
@@ -51,6 +59,29 @@ services:
       retries: 5
       start_period: 10s
     restart: unless-stopped
+    networks:
+      - toojunto_internal
+
+  password-recovery-worker:
+    profiles: ["password-recovery"]
+    build: *backend_build
+    command: ["python", "-m", "app.jobs.password_recovery"]
+    environment:
+      <<: *backend_environment
+      RECOVERY_WORKER_ENABLED: ${RECOVERY_WORKER_ENABLED:-false}
+      RECOVERY_POLL_SECONDS: ${RECOVERY_POLL_SECONDS:-5}
+      RECOVERY_BATCH_SIZE: ${RECOVERY_BATCH_SIZE:-20}
+      RECOVERY_MAX_ATTEMPTS: ${RECOVERY_MAX_ATTEMPTS:-3}
+      RECOVERY_RETRY_SECONDS: ${RECOVERY_RETRY_SECONDS:-30}
+      RECOVERY_MAX_AGE_SECONDS: ${RECOVERY_MAX_AGE_SECONDS:-900}
+      RECOVERY_LEASE_SECONDS: ${RECOVERY_LEASE_SECONDS:-120}
+      RECOVERY_CLEANUP_SECONDS: ${RECOVERY_CLEANUP_SECONDS:-3600}
+      RECOVERY_CLEANUP_BATCH: ${RECOVERY_CLEANUP_BATCH:-100}
+      RECOVERY_JOB_RETENTION_DAYS: ${RECOVERY_JOB_RETENTION_DAYS:-30}
+    depends_on:
+      db:
+        condition: service_healthy
+    stop_grace_period: 120s
     networks:
       - toojunto_internal
 

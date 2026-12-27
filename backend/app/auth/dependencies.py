@@ -34,11 +34,14 @@ def get_current_user(
             algorithms=[ALGORITHM],
         )
         usuario_id = int(payload["sub"])
+        version = payload.get("ver", 0)
+        if type(version) is not int or version < 0:
+            raise ValueError("Invalid session version")
     except (JWTError, KeyError, TypeError, ValueError):
         raise _credenciais_invalidas() from None
 
     usuario = db.get(Usuario, usuario_id)
-    if usuario is None:
+    if usuario is None or usuario.auth_version != version:
         raise _credenciais_invalidas()
 
     return usuario

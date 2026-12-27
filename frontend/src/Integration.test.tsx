@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it } from "vitest";
 import App from "./App";
 
-const API_URL = "http://127.0.0.1:8000";
+const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 const RUN_ID = crypto.randomUUID();
 const EMAIL = `us045-integracao-ui-${RUN_ID}@example.com`;
 const EMAIL_PARTICIPANTE = `us045-integracao-participante-${RUN_ID}@example.com`;

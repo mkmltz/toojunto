@@ -20,7 +20,7 @@ def verificar_senha(senha: str, senha_hash: str) -> bool:
     return password_hash.verify(senha, senha_hash)
 
 
-def criar_token_acesso(usuario_id: int) -> str:
+def criar_token_acesso(usuario_id: int, auth_version: int = 0) -> str:
     agora = datetime.now(timezone.utc)
     expiracao = agora + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
 
@@ -28,6 +28,7 @@ def criar_token_acesso(usuario_id: int) -> str:
         "sub": str(usuario_id),
         "iat": agora,
         "exp": expiracao,
+        "ver": auth_version,
     }
 
     return jwt.encode(
